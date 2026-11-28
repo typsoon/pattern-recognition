@@ -37,9 +37,10 @@
 # The **training set** has 6,000 images (half scattered, half flocks). The **test sets** have 400 scattered and 400 flock images. All of them are generated from fixed seeds, so everyone has exactly the same data. `make_scene()` generates new scenes; use it for your Part 1 analysis if you like, but train only on the training set (card).
 
 # %% colab={"base_uri": "https://localhost:8080/", "height": 656} id="ep8sqP2y7Lpf" outputId="3f3725bd-ac08-4065-a4d9-c5845b3de077"
-import math, time
-import numpy as np, torch, torch.nn as nn, torch.nn.functional as F
+import math, time  # noqa: E401
+import numpy as np, torch, torch.nn as nn, torch.nn.functional as F  # noqa: E401
 import matplotlib.pyplot as plt
+from matplotlib.patches import Rectangle
 from PIL import Image, ImageDraw
 from torchvision.ops import box_iou, batched_nms
 
@@ -52,7 +53,8 @@ def overlap(box, boxes):
     # IoU of one [x0, y0, x1, y1] box with each row of boxes (n, 4), in numpy (used only to place objects)
     w = (np.minimum(box[2], boxes[:, 2]) - np.maximum(box[0], boxes[:, 0])).clip(0)
     h = (np.minimum(box[3], boxes[:, 3]) - np.maximum(box[1], boxes[:, 1])).clip(0)
-    area = lambda b: (b[..., 2] - b[..., 0]) * (b[..., 3] - b[..., 1])
+    def area(b):
+        return (b[..., 2] - b[..., 0]) * (b[..., 3] - b[..., 1])
     return w * h / (area(np.array(box)) + area(boxes) - w * h)
 
 def make_scene(kind, rng):
@@ -78,10 +80,14 @@ def make_scene(kind, rng):
         else:
             continue  # no free spot found: skip this object
         colour = tuple(int(c) for c in rng.integers(0, 256, 3))
-        if shape == 0: draw.ellipse(box, fill=colour)
-        elif shape == 1: draw.rectangle(box, fill=colour)
-        else: draw.polygon([(x0 + size / 2, y0), (x0, y0 + size), (x0 + size, y0 + size)], fill=colour)
-        boxes.append(box); labels.append(int(shape))
+        match shape:
+            case 0: 
+                draw.ellipse(box, fill=colour)
+            case 1: 
+                draw.rectangle(box, fill=colour)
+            case _: 
+                draw.polygon([(x0 + size / 2, y0), (x0, y0 + size), (x0 + size, y0 + size)], fill=colour)
+
     return np.asarray(image), torch.tensor(boxes, dtype=torch.float32).reshape(-1, 4), torch.tensor(labels, dtype=torch.long)
 
 def make_set(kinds, n, seed):
@@ -93,16 +99,17 @@ def make_set(kinds, n, seed):
 
 def show(images, objects, detections=None, min_score=.3, n=4):
     # draws the first n images: true boxes in white, and detections with score >= min_score in red
-    fig, axes = plt.subplots(1, n, figsize=(4 * n, 4.3))
+    _fig, axes = plt.subplots(1, n, figsize=(4 * n, 4.3))
     for i, ax in enumerate(axes):
-        ax.imshow(images[i].permute(1, 2, 0).cpu()); ax.axis("off")
+        ax.imshow(images[i].permute(1, 2, 0).cpu())
+        ax.axis("off")
         for x0, y0, x1, y1 in objects[i][0].tolist():
-            ax.add_patch(plt.Rectangle((x0, y0), x1 - x0, y1 - y0, fill=False, color="white", lw=1))
+            ax.add_patch(Rectangle((x0, y0), x1 - x0, y1 - y0, fill=False, color="white", lw=1))
         title = f"{len(objects[i][0])} objects"
         if detections is not None:
             keep = detections[i]["scores"] >= min_score
             for x0, y0, x1, y1 in detections[i]["boxes"][keep].tolist():
-                ax.add_patch(plt.Rectangle((x0, y0), x1 - x0, y1 - y0, fill=False, color="red", lw=1.5))
+                ax.add_patch(Rectangle((x0, y0), x1 - x0, y1 - y0, fill=False, color="red", lw=1.5))
             title += f", {int(keep.sum())} detections"
         ax.set_title(title)
     plt.show()
@@ -129,8 +136,8 @@ show(*test_sets["flock"])
 # Differences from the paper, all for speed at our scale: a small CNN trained from scratch instead of a pretrained ResNet-50, width 128 instead of 256, 3 + 3 transformer layers instead of 6 + 6, 40 object queries instead of 100 (a flock image has at most 28 objects), and positional encodings added once at the input, as in the paper's own short code (Listing 1). The set of predictions, the object queries, the matching loss and the losses after every decoder layer are as in the paper.
 
 # %% colab={"base_uri": "https://localhost:8080/"} id="gBB6GmhQ7Lpg" outputId="1ad9885d-2f38-4c34-c854-49d46cbaed29"
-from scipy.optimize import linear_sum_assignment
-from torchvision.ops import box_convert, generalized_box_iou
+from scipy.optimize import linear_sum_assignment  # noqa: E402
+from torchvision.ops import box_convert, generalized_box_iou  # noqa: E402
 
 C = len(CLASSES)   # class index C (= 3) means "no object"
 
@@ -202,17 +209,19 @@ def match(logits, boxes, targets, w_class=1., w_l1=5., w_giou=2.):
     image_idx, query_idx, object_idx, first = [], [], [], 0
     for i, image_cost in enumerate(cost.split([len(t[0]) for t in targets], -1)):
         query, obj = linear_sum_assignment(image_cost[i].numpy())    # image i's queries vs image i's objects
-        image_idx.append(torch.full((len(query),), i)); query_idx.append(torch.as_tensor(query)); object_idx.append(torch.as_tensor(obj) + first)
+        image_idx.append(torch.full((len(query),), i))
+        query_idx.append(torch.as_tensor(query))
+        object_idx.append(torch.as_tensor(obj) + first)
         first += image_cost.shape[-1]
     return [torch.cat(x).to(device) for x in (image_idx, query_idx, object_idx)]
 
-def detr_loss(outputs, targets, no_object_weight=.1, w_l1=5., w_giou=2.):
+def detr_loss(outputs, targets, no_object_weight=.1, w_l1=5., w_giou=2.) -> torch.Tensor:
     # outputs - the model's list of (logits, boxes), one pair per decoder layer; targets - a list of (labels, boxes), one per image
     # returns: the paper's Hungarian loss (Eq. 2), added up over the decoder layers
     labels, true_boxes = torch.cat([t[0] for t in targets]), torch.cat([t[1] for t in targets])
     class_weight = torch.ones(C + 1, device=device)
     class_weight[C] = no_object_weight
-    loss = 0
+    loss = torch.tensor(0)
     for logits, boxes in outputs:
         logits, boxes = logits.float(), boxes.float()
         image, query, obj = match(logits, boxes, targets)
@@ -245,13 +254,13 @@ def detect(model, images, layer=-1, nms_iou=None, min_score=.01):
             logits, boxes = model(images[start:start + 256])[layer]
         scores, labels = logits.float().softmax(-1)[..., :C].max(-1)
         boxes = corners(boxes.float()) * SIZE
-        for b, s, l in zip(boxes, scores, labels):
+        for b, s, label in zip(boxes, scores, labels):
             keep = s >= min_score
-            b, s, l = b[keep], s[keep], l[keep]
+            b, s, label = b[keep], s[keep], label[keep]
             if nms_iou is not None:
-                keep = batched_nms(b, s, l, nms_iou)
-                b, s, l = b[keep], s[keep], l[keep]
-            results.append({"boxes": b.cpu(), "scores": s.cpu(), "labels": l.cpu()})
+                keep = batched_nms(b, s, label, nms_iou)
+                b, s, label = b[keep], s[keep], label[keep]
+            results.append({"boxes": b.cpu(), "scores": s.cpu(), "labels": label.cpu()})
     return results
 
 def average_precision(detections, objects, label, iou_threshold=.5):
@@ -259,7 +268,8 @@ def average_precision(detections, objects, label, iou_threshold=.5):
     # true box of that class by IoU >= 0.5; AP = area under the precision-recall curve (PASCAL VOC style)
     scored_hits, n_true = [], 0
     for found, (boxes, labels) in zip(detections, objects):
-        true_boxes = boxes[labels == label]; n_true += len(true_boxes)
+        true_boxes = boxes[labels == label]
+        n_true += len(true_boxes)
         mine = found["labels"] == label
         scores, order = found["scores"][mine].sort(descending=True)
         matched = torch.zeros(len(true_boxes), dtype=torch.bool)
@@ -295,7 +305,7 @@ def evaluate(model, detect=detect):
 # For Part 2, copy the cells you need and change them: everything here is yours to modify, except the training set, the budget, `evaluate` and the card's rule on detections.
 
 # %% id="AyYsvbwE7Lpg"
-import warnings  # mixed precision may skip the first optimizer step; PyTorch then warns about the schedule order (harmless)
+import warnings  # mixed precision may skip the first optimizer step; PyTorch then warns about the schedule order (harmless)  # noqa: E402
 warnings.filterwarnings("ignore", message=r"Detected call of `lr_scheduler.step\(\)` before")
 
 def train_detr(epochs=30, seed=0, lr=5e-4, batch_size=64):
@@ -316,8 +326,11 @@ def train_detr(epochs=30, seed=0, lr=5e-4, batch_size=64):
             loss = detr_loss(outputs, [train_targets[i] for i in batch.tolist()])
             optimizer.zero_grad()
             scaler.scale(loss).backward()
-            scaler.unscale_(optimizer); nn.utils.clip_grad_norm_(model.parameters(), .1)
-            scaler.step(optimizer); scaler.update(); schedule.step()
+            scaler.unscale_(optimizer)
+            nn.utils.clip_grad_norm_(model.parameters(), .1)
+            scaler.step(optimizer)
+            scaler.update()
+            schedule.step()
             total += loss.item()
         if epoch % 5 == 4 or epoch == 0:
             print(f"epoch {epoch + 1}: loss {total / steps_per_epoch:.3f} ({time.time() - start:.0f} s)")
