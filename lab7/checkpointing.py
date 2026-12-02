@@ -47,6 +47,7 @@ def save_checkpoint(path, model, *, variant, seed, config=None, extra=None):
 
 def load_checkpoint(path, model_fn, *, map_location=device):
     """Instantiate `model_fn()`, load saved weights onto `map_location`, and return `(model, meta)`."""
+    # weights_only=False because checkpoints bundle plain metadata (variant, seed, config) with state_dict.
     saved = torch.load(Path(path), map_location=map_location, weights_only=False)
     model = model_fn().to(map_location)
     model.load_state_dict(saved["state_dict"])
@@ -96,6 +97,7 @@ def train_or_load(
         model, meta = load_checkpoint(paths["ckpt"], model_fn)
         history = json.loads(paths["history"].read_text(encoding="utf-8"))
         summary = load_summary(output_dir, variant, seed)
+        # Only re-run test evaluation on cached weights when the JSON summary was missing or interrupted.
         if summary is None:
             summary = {
                 "variant": variant,

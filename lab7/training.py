@@ -55,6 +55,7 @@ def train_detr(
         ``{"model": model, "history": history, "train_time_sec": float, "epochs": int, "seed": int}``.
     """
     if not allow_long_part1:
+        # Enforce the Task 7 card limit (max 30 epochs for Part 2 methods; longer runs only in Part 1).
         assert epochs <= 30, (
             f"Part 2 budget is at most 30 epochs per run (got {epochs}); "
             "pass allow_long_part1=True only for Part 1 analysis."
@@ -86,11 +87,13 @@ def train_detr(
             batch_images = train_images[batch]
             batch_targets = [train_targets[i] for i in batch.tolist()]
             with torch.autocast("cuda", dtype=torch.float16):
+                # forward_fn lets training-only patches (e.g., DN-DETR noisy GT queries) consume batch_targets.
                 outputs = (
                     model(batch_images)
                     if forward_fn is None
                     else forward_fn(model, batch_images, batch_targets)
                 )
+            # loss_fn may return either a scalar loss or (loss, metrics_dict) to log extra loss terms.
             raw_loss = loss_fn(outputs, batch_targets)
             if isinstance(raw_loss, tuple):
                 loss, batch_extra = raw_loss

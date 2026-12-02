@@ -71,6 +71,10 @@ def evaluate(model, detect=detect, test_sets=None):
     return result
 
 
+def _mAP_from_detections(detections, objects):
+    return round(100 * float(np.mean([average_precision(detections, objects, c) for c in range(C)])), 1)
+
+
 @torch.no_grad()
 def duplicate_stats(detections, objects, *, min_score=0.3, iou_threshold=0.5):
     """Aggregate duplicate detection statistics across a dataset split at `min_score`."""
@@ -80,6 +84,7 @@ def duplicate_stats(detections, objects, *, min_score=0.3, iou_threshold=0.5):
     n_duplicates = 0
     n_false_positives = 0
 
+    # Uses `classify_detections()` so duplicate counts mirror `average_precision`'s greedy top-score matching.
     for det, obj in zip(detections, objects):
         info = classify_detections(det, obj, min_score=min_score, iou_threshold=iou_threshold)
         n_objects += info["n_objects"]
@@ -101,7 +106,7 @@ def duplicate_stats(detections, objects, *, min_score=0.3, iou_threshold=0.5):
 
 @torch.no_grad()
 def apply_nms_to_detections(detections, nms_iou=0.7):
-    """Apply `batched_nms` to an existing list of detections (diagnostic comparisons only)."""
+    """Apply `batched_nms` to returned detections (works with any custom_detect signature)."""
     filtered = []
     for det in detections:
         keep = batched_nms(det["boxes"], det["scores"], det["labels"], nms_iou)
@@ -123,7 +128,7 @@ def evaluate_with_nms(model, detect=detect, test_sets=None, nms_iou=0.7):
     result = {}
     for kind, (images, objects) in test_sets.items():
         detections = apply_nms_to_detections(detect(model, images), nms_iou=nms_iou)
-        result[kind] = round(100 * float(np.mean([average_precision(detections, objects, c) for c in range(C)])), 1)
+        result[kind] = _mAP_from_detections(detections, objects)
     return result
 
 
@@ -134,11 +139,10 @@ def layer_mAP(model, detect=detect, test_sets=None, n_layers=3):
         _, _, _, test_sets = load_datasets()
     out = {}
     for kind, (images, objects) in test_sets.items():
-        scores = []
-        for layer_idx in range(n_layers):
-            dets = detect(model, images, layer=layer_idx)
-            scores.append(round(100 * float(np.mean([average_precision(dets, objects, c) for c in range(C)])), 1))
-        out[kind] = scores
+        out[kind] = [
+            _mAP_from_detections(detect(model, images, layer=layer_idx), objects)
+            for layer_idx in range(n_layers)
+        ]
     return out
 
 
@@ -163,26 +167,20 @@ def evaluate_full_suite(
     layer_mAP_no_nms = {}
 
     for kind, (images, objects) in test_sets.items():
-        last_dets = detect(model, images, layer=-1)
-        mAP_no_nms[kind] = round(
-            100 * float(np.mean([average_precision(last_dets, objects, c) for c in range(C)])),
-            1,
-        )
-        nms_dets = apply_nms_to_detections(last_dets, nms_iou=nms_iou)
-        mAP_nms_07[kind] = round(
-            100 * float(np.mean([average_precision(nms_dets, objects, c) for c in range(C)])),
-            1,
+        # Reuse final-layer predictions for no-NMS mAP, NMS@0.7 diagnostic, dup stats, and last layer mAP.
+        last_dets = detect(model, images)
+        mAP_no_nms[kind] = _mAP_from_detections(last_dets, objects)
+        mAP_nms_07[kind] = _mAP_from_detections(
+            apply_nms_to_detections(last_dets, nms_iou=nms_iou), objects
         )
         stats = duplicate_stats(last_dets, objects, min_score=min_score_dup)
         duplicate_rate_at_03[kind] = stats["duplicate_rate"]
         duplicate_details_at_03[kind] = stats
 
-        per_layer = []
-        for layer_idx in range(max(n_layers - 1, 0)):
-            layer_dets = detect(model, images, layer=layer_idx)
-            per_layer.append(
-                round(100 * float(np.mean([average_precision(layer_dets, objects, c) for c in range(C)])), 1)
-            )
+        per_layer = [
+            _mAP_from_detections(detect(model, images, layer=layer_idx), objects)
+            for layer_idx in range(max(n_layers - 1, 0))
+        ]
         per_layer.append(mAP_no_nms[kind])
         layer_mAP_no_nms[kind] = per_layer
 

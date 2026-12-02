@@ -2,14 +2,12 @@
 
 import argparse
 import csv
-import errno
 import json
 import os
 import random
 import statistics
 import sys
 import tempfile
-import time
 from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
@@ -19,6 +17,16 @@ import torch
 
 DEFAULT_OUTPUT_DIR = Path("/content/drive/MyDrive/pr_task7")
 LAB_DIR = Path(__file__).resolve().parent
+REQUIRED_SUMMARY_KEYS = (
+    "variant",
+    "seed",
+    "epochs",
+    "train_time_sec",
+    "mAP_no_nms",
+    "mAP_nms_07",
+    "duplicate_rate_at_03",
+    "layer_mAP_no_nms",
+)
 RESULT_FIELDS = (
     "variant",
     "seed",
@@ -101,6 +109,7 @@ def set_all_seeds(seed=0):
     if torch.cuda.is_available():
         torch.cuda.manual_seed(seed)
         torch.cuda.manual_seed_all(seed)
+        # Disable cuDNN non-deterministic kernels so same-seed variance comes only from intentional seed changes.
         torch.backends.cudnn.deterministic = True
         torch.backends.cudnn.benchmark = False
 
@@ -138,47 +147,13 @@ def tee_logs(log_path):
         stamp = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
         log_stream.write(f"\n===== Run started: {stamp} =====\n")
         log_stream.flush()
+        # Temporarily tee sys.stdout so Colab outputs also persist in Drive if the runtime disconnects.
         sys.stdout = _TeeStream(original_stdout, log_stream)
         try:
             yield log_path
         finally:
             sys.stdout.flush()
             sys.stdout = original_stdout
-
-
-@contextmanager
-def _exclusive_file_lock(lock_path):
-    """Serialize CSV appends across independent experiment processes."""
-    with lock_path.open("a+b") as lock_file:
-        if os.name == "nt":
-            import msvcrt
-
-            lock_file.seek(0, os.SEEK_END)
-            if lock_file.tell() == 0:
-                lock_file.write(b"\0")
-                lock_file.flush()
-            while True:
-                try:
-                    lock_file.seek(0)
-                    msvcrt.locking(lock_file.fileno(), msvcrt.LK_NBLCK, 1)
-                    break
-                except OSError as error:
-                    if error.errno not in {errno.EACCES, errno.EDEADLK, errno.EAGAIN}:
-                        raise
-                    time.sleep(0.05)
-            try:
-                yield
-            finally:
-                lock_file.seek(0)
-                msvcrt.locking(lock_file.fileno(), msvcrt.LK_UNLCK, 1)
-        else:
-            import fcntl
-
-            fcntl.flock(lock_file.fileno(), fcntl.LOCK_EX)
-            try:
-                yield
-            finally:
-                fcntl.flock(lock_file.fileno(), fcntl.LOCK_UN)
 
 
 def cpu_state_dict(model):
@@ -231,8 +206,20 @@ def summary_path(output_dir, variant, seed):
     return Path(output_dir) / f"{variant}_seed{int(seed)}.json"
 
 
+def validate_summary(summary):
+    """Verify standard summary keys so every variant produces an identical JSON schema."""
+    missing = [key for key in REQUIRED_SUMMARY_KEYS if key not in summary]
+    if missing:
+        raise ValueError(f"Summary missing required keys {missing}; got {sorted(summary)}")
+    for split_key in ("mAP_no_nms", "mAP_nms_07", "duplicate_rate_at_03"):
+        val = summary[split_key]
+        if not isinstance(val, dict) or not {"scattered", "flock"}.issubset(val):
+            raise ValueError(f"Summary['{split_key}'] must contain 'scattered' and 'flock' keys.")
+
+
 def save_summary(output_dir, summary):
-    """Save a run's standard JSON summary atomically."""
+    """Validate and save a run's standard JSON summary atomically."""
+    validate_summary(summary)
     path = summary_path(output_dir, summary["variant"], summary["seed"])
     atomic_json_save(path, summary)
     return path
@@ -269,9 +256,8 @@ def load_baseline_summaries(output_dir, baseline_variant="baseline"):
 
 
 def append_result(output_dir, summary, *, note="", deduplicate=True):
-    """Append one summary row to shared `results.csv` under an exclusive file lock."""
+    """Append one summary row to shared `results.csv` via atomic temp-file replacement."""
     results_path = Path(output_dir) / "results.csv"
-    lock_path = results_path.with_suffix(".csv.lock")
     mAP_no_nms = summary.get("mAP_no_nms", {})
     mAP_nms_07 = summary.get("mAP_nms_07", {})
     dup_rate = summary.get("duplicate_rate_at_03", {})
@@ -290,22 +276,39 @@ def append_result(output_dir, summary, *, note="", deduplicate=True):
         "note": note,
     }
 
-    with _exclusive_file_lock(lock_path):
-        if deduplicate and results_path.is_file() and results_path.stat().st_size > 0:
-            key_cols = ("variant", "seed", "epochs", "scattered_mAP", "flock_mAP", "note")
-            with results_path.open("r", newline="", encoding="utf-8") as stream:
-                for existing in csv.DictReader(stream):
-                    if all(existing.get(col, "") == row[col] for col in key_cols):
-                        return results_path
+    existing_rows = []
+    if results_path.is_file() and results_path.stat().st_size > 0:
+        with results_path.open("r", newline="", encoding="utf-8") as stream:
+            existing_rows = list(csv.DictReader(stream))
+    if deduplicate:
+        key_cols = ("variant", "seed", "epochs", "scattered_mAP", "flock_mAP", "note")
+        if any(all(existing.get(col, "") == row[col] for col in key_cols) for existing in existing_rows):
+            return results_path
 
-        needs_header = not results_path.exists() or results_path.stat().st_size == 0
-        with results_path.open("a", newline="", encoding="utf-8") as stream:
+    # Rewrite via temp file + replace so an interrupted Drive write never truncates shared results.
+    tmp_path = None
+    try:
+        with tempfile.NamedTemporaryFile(
+            mode="w",
+            newline="",
+            encoding="utf-8",
+            dir=results_path.parent,
+            prefix=f".{results_path.name}.",
+            suffix=".tmp",
+            delete=False,
+        ) as stream:
+            tmp_path = Path(stream.name)
             writer = csv.DictWriter(stream, fieldnames=RESULT_FIELDS)
-            if needs_header:
-                writer.writeheader()
+            writer.writeheader()
+            for old in existing_rows:
+                writer.writerow({field: old.get(field, "") for field in RESULT_FIELDS})
             writer.writerow(row)
             stream.flush()
             os.fsync(stream.fileno())
+        tmp_path.replace(results_path)
+    finally:
+        if tmp_path is not None:
+            tmp_path.unlink(missing_ok=True)
     return results_path
 
 
@@ -333,7 +336,14 @@ def summarize_seeds(summaries):
 
     layer_stats = {}
     for split in ("scattered", "flock"):
-        per_seed_layers = [s["layer_mAP_no_nms"][split] for s in summaries if "layer_mAP_no_nms" in s and split in s["layer_mAP_no_nms"]]
+        per_seed_layers = []
+        for s in summaries:
+            layers = s.get("layer_mAP_no_nms")
+            if isinstance(layers, dict) and split in layers:
+                per_seed_layers.append(layers[split])
+            elif isinstance(layers, list) and split == "scattered":
+                # Accept flat layer lists (matching the plan JSON snippet) under 'scattered'.
+                per_seed_layers.append(layers)
         if per_seed_layers:
             n_layers = min(len(x) for x in per_seed_layers)
             layer_stats[split] = [

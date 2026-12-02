@@ -121,6 +121,7 @@ def load_datasets(use_cache=True, cache_path=None):
         return _DATASET_CACHE
 
     if cache_path is None:
+        # Store the regenerated dataset cache on local SSD (/tmp) rather than Drive to avoid slow network I/O.
         cache_path = Path(tempfile.gettempdir()) / "lab7_detr_datasets_seed0_1_2.pt"
     else:
         cache_path = Path(cache_path)
@@ -134,6 +135,7 @@ def load_datasets(use_cache=True, cache_path=None):
             kind: (imgs.to(device), [(b.clone(), l.clone()) for b, l in objs])
             for kind, (imgs, objs) in payload["test_sets"].items()
         }
+        # Guard against stale/corrupted caches by checking the exact split dimensions.
         if (
             tuple(train_images.shape) == (6000, 3, SIZE, SIZE)
             and tuple(test_sets["scattered"][0].shape) == (400, 3, SIZE, SIZE)

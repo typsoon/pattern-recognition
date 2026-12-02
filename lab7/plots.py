@@ -7,7 +7,6 @@ Every public plotting function:
 3. Supports both standalone ("clear") views and direct baseline-comparison views.
 """
 
-import math
 from pathlib import Path
 
 import matplotlib.lines as mlines
@@ -159,6 +158,28 @@ def _draw_scene_detections(ax, image, obj, det, *, min_score=0.3, iou_threshold=
     return info
 
 
+def _finalize_detection_figure(fig, title, *, legend_y_titled, legend_y_plain, rect_titled, rect_plain):
+    """Place a high-contrast legend strip cleanly above image panels so boxes never get occluded."""
+    leg = fig.legend(
+        handles=_detection_legend_handles(),
+        loc="upper center",
+        bbox_to_anchor=(0.5, legend_y_titled if title else legend_y_plain),
+        ncol=4,
+        frameon=True,
+        facecolor="#1e293b",  # Dark strip keeps the white dashed "True box" indicator legible.
+        edgecolor="none",
+        fontsize=9,
+    )
+    for txt in leg.get_texts():
+        txt.set_color("#f8fafc")
+
+    if title:
+        fig.suptitle(title, fontsize=12.5, fontweight="bold", y=0.99)
+        fig.tight_layout(rect=rect_titled)
+    else:
+        fig.tight_layout(rect=rect_plain)
+
+
 def plot_detections_clear(
     images,
     objects,
@@ -185,26 +206,14 @@ def plot_detections_clear(
             pad=6,
         )
 
-    handles = _detection_legend_handles()
-    # Dark legend pill background ensures white dashed "True box" patch stays visible.
-    leg = fig.legend(
-        handles=handles,
-        loc="upper center",
-        bbox_to_anchor=(0.5, 0.93 if title else 0.98),
-        ncol=4,
-        frameon=True,
-        facecolor="#1e293b",
-        edgecolor="none",
-        fontsize=9,
+    _finalize_detection_figure(
+        fig,
+        title,
+        legend_y_titled=0.93,
+        legend_y_plain=0.98,
+        rect_titled=(0, 0, 1, 0.84),
+        rect_plain=(0, 0, 1, 0.89),
     )
-    for txt in leg.get_texts():
-        txt.set_color("#f8fafc")
-
-    if title:
-        fig.suptitle(title, fontsize=12.5, fontweight="bold", y=0.99)
-        fig.tight_layout(rect=(0, 0, 1, 0.84))
-    else:
-        fig.tight_layout(rect=(0, 0, 1, 0.89))
     return save_and_show(fig, save_path, show=show)
 
 
@@ -244,25 +253,14 @@ def plot_detections_vs_baseline(
             if c_idx == 0:
                 ax.set_ylabel(row_label, fontsize=10.5, fontweight="bold", labelpad=8)
 
-    handles = _detection_legend_handles()
-    leg = fig.legend(
-        handles=handles,
-        loc="upper center",
-        bbox_to_anchor=(0.5, 0.945 if title else 0.985),
-        ncol=4,
-        frameon=True,
-        facecolor="#1e293b",
-        edgecolor="none",
-        fontsize=9,
+    _finalize_detection_figure(
+        fig,
+        title,
+        legend_y_titled=0.945,
+        legend_y_plain=0.985,
+        rect_titled=(0, 0, 1, 0.89),
+        rect_plain=(0, 0, 1, 0.93),
     )
-    for txt in leg.get_texts():
-        txt.set_color("#f8fafc")
-
-    if title:
-        fig.suptitle(title, fontsize=12.5, fontweight="bold", y=0.99)
-        fig.tight_layout(rect=(0, 0, 1, 0.89))
-    else:
-        fig.tight_layout(rect=(0, 0, 1, 0.93))
     return save_and_show(fig, save_path, show=show)
 
 
@@ -432,7 +430,7 @@ def plot_variant_vs_baseline_metrics(
     splits = ("scattered", "flock")
     x = np.arange(len(splits))
 
-    # Panel 1: mAP@0.5 (no NMS bars + NMS@0.7 diamond markers)
+    # Panel 1: mAP@0.5 (bars show evaluate() without NMS; diamond markers expose the NMS@0.7 gap)
     ax = axes[0]
     width = 0.34 if b_agg else 0.45
     if b_agg:
