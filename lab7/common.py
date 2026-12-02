@@ -19,6 +19,8 @@ import torch
 from PIL import Image, ImageDraw
 from torchvision.ops import box_convert
 
+from experiment_utils import atomic_torch_save
+
 logging.basicConfig(
     level=logging.INFO,
     format="%(levelname)s: %(message)s",
@@ -161,7 +163,6 @@ def _save_dataset_cache(
         train_objects: Ground-truth boxes and labels for each training image.
         test_sets: Mapping from split name to ``(images, objects)`` tuples.
     """
-    cache_path.parent.mkdir(parents=True, exist_ok=True)
     payload = {
         "train_images": train_images.cpu(),
         "train_objects": [(b.cpu(), l.cpu()) for b, l in train_objects],
@@ -170,16 +171,7 @@ def _save_dataset_cache(
             for kind, (imgs, objs) in test_sets.items()
         },
     }
-    # Write to a sibling temp file then atomically swap so interrupted runs never corrupt cache.
-    with tempfile.NamedTemporaryFile(
-        mode="wb", dir=cache_path.parent, prefix=f".{cache_path.name}.", suffix=".tmp", delete=False
-    ) as stream:
-        tmp_path = Path(stream.name)
-    try:
-        torch.save(payload, tmp_path)
-        tmp_path.replace(cache_path)
-    finally:
-        tmp_path.unlink(missing_ok=True)
+    atomic_torch_save(cache_path, payload)
 
 
 def load_datasets(use_cache: bool = True, cache_path: Path | str | None = None) -> tuple:

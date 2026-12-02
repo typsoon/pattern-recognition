@@ -15,7 +15,6 @@ Replaces the `C+1`-way softmax cross-entropy head/loss with:
 
 from __future__ import annotations
 
-import argparse
 from collections.abc import Callable
 import math
 from pathlib import Path
@@ -33,9 +32,9 @@ from torchvision.ops import batched_nms, box_iou, generalized_box_iou
 from checkpointing import checkpoint_paths, load_checkpoint
 from common import C, SIZE, corners, device, load_datasets
 from evaluation import detect as baseline_detect
-from experiment_utils import add_output_arguments, atomic_json_save, tee_logs
+from experiment_utils import atomic_json_save
 from network import TinyDETR
-from plots import VARIANT_COLORS, classify_detections, save_and_show
+from plots import VARIANT_COLORS, classify_detections, label_bars, save_and_show
 from runner import run_variant_experiment
 
 VARIANT = "patch_b_iou_loss"
@@ -58,7 +57,11 @@ DEFAULT_CONFIG = {
 }
 
 
-def build_model(d: int = 128, n_queries: int = 40, prior_prob: float = 0.01) -> nn.Module:
+def build_model(
+    d: int = DEFAULT_CONFIG["d"],
+    n_queries: int = DEFAULT_CONFIG["n_queries"],
+    prior_prob: float = DEFAULT_CONFIG["prior_prob"],
+) -> nn.Module:
     """Construct TinyDETR with C independent sigmoid logits initialized at a low foreground prior.
 
     Args:
@@ -155,9 +158,6 @@ def iou_aware_match(
         object_idx.append(torch.as_tensor(obj, dtype=torch.long) + offset)
         offset += image_cost.shape[-1]
 
-    if not image_idx:
-        empty = torch.empty(0, dtype=torch.long, device=device)
-        return [empty, empty.clone(), empty.clone()]
     return [torch.cat(x).to(device) for x in (image_idx, query_idx, object_idx)]
 
 
@@ -472,25 +472,26 @@ def _plot_calibration_panel(
 ) -> None:
     """Plot predicted confidence vs. true same-class GT IoU on ``ax``."""
     rng = np.random.default_rng(0)
-    if base_rec is not None and len(base_rec["_arrays"]["scores"]) > 0:
-        bs, bi = base_rec["_arrays"]["scores"], base_rec["_arrays"]["ious"]
-        if len(bs) > 1500:
-            idx = rng.choice(len(bs), size=1500, replace=False)
-            bs, bi = bs[idx], bi[idx]
+    series = [
+        (base_rec, VARIANT_COLORS["baseline"], "Baseline", 10, 0.25),
+        (patch_rec, VARIANT_COLORS[VARIANT], "Patch B", 11, 0.35),
+    ]
+    for rec, color, name, size, alpha in series:
+        if rec is None or len(rec["_arrays"]["scores"]) == 0:
+            continue
+        scores, ious = rec["_arrays"]["scores"], rec["_arrays"]["ious"]
+        if len(scores) > 1500:
+            idx = rng.choice(len(scores), size=1500, replace=False)
+            scores, ious = scores[idx], ious[idx]
         ax.scatter(
-            bi, bs, s=10, alpha=0.25, color=VARIANT_COLORS["baseline"],
-            label=f"Baseline (r={base_rec['pearson_r']:.2f})",
+            ious,
+            scores,
+            s=size,
+            alpha=alpha,
+            color=color,
+            label=f"{name} (r={rec['pearson_r']:.2f})",
         )
 
-    ps, pi = patch_rec["_arrays"]["scores"], patch_rec["_arrays"]["ious"]
-    if len(ps) > 0:
-        if len(ps) > 1500:
-            idx = rng.choice(len(ps), size=1500, replace=False)
-            ps, pi = ps[idx], pi[idx]
-        ax.scatter(
-            pi, ps, s=11, alpha=0.35, color=VARIANT_COLORS[VARIANT],
-            label=f"Patch B (r={patch_rec['pearson_r']:.2f})",
-        )
     ax.plot([0.0, 1.0], [0.0, 1.0], linestyle="--", color="#111827", linewidth=1.3, label="Ideal y = x")
     ax.set_xlim(-0.02, 1.02)
     ax.set_ylim(-0.02, 1.02)
@@ -521,21 +522,33 @@ def _plot_score_gap_panel(
             x - width / 2, b_means, width, yerr=b_stds, capsize=4,
             color=VARIANT_COLORS["baseline"], alpha=0.85,
         )
-        for bar, val, sd in zip(bars_b, b_means, b_stds):
-            ax.text(bar.get_x() + bar.get_width() / 2, val + sd + 0.02, f"{val:.2f}", ha="center", va="bottom", fontsize=8.5)
+        label_bars(
+            ax, bars_b, [m + s for m, s in zip(b_means, b_stds)], b_means,
+            fmt="{:.2f}", offset=0.02, fontsize=8.5,
+        )
 
     bars_v = ax.bar(
         v_pos, v_means, width, yerr=v_stds, capsize=4,
         color=VARIANT_COLORS[VARIANT], alpha=0.9,
     )
-    for bar, val, sd in zip(bars_v, v_means, v_stds):
-        ax.text(bar.get_x() + bar.get_width() / 2, val + sd + 0.02, f"{val:.2f}", ha="center", va="bottom", fontsize=8.5, fontweight="bold")
+    label_bars(
+        ax, bars_v, [m + s for m, s in zip(v_means, v_stds)], v_means,
+        fmt="{:.2f}", offset=0.02, fontsize=8.5, bold=True,
+    )
 
     ax.set_xticks(x, ["Primary Match", "Duplicate Box"])
     ax.set_ylim(0.0, 1.15)
     ax.set_ylabel("Mean Score ± SD (score >= 0.3)")
     ax.set_title(title, fontweight="bold")
     ax.grid(axis="y", alpha=0.25)
+
+
+def _strip_arrays(records: dict) -> dict:
+    """Drop raw NumPy plotting arrays before serializing calibration summary stats to JSON."""
+    return {
+        split: {k: v for k, v in rec.items() if k != "_arrays"}
+        for split, rec in records.items()
+    }
 
 
 def _evaluate_variant_calibration(
@@ -608,16 +621,10 @@ def run_iou_calibration_diagnostics(
     json_payload = {
         "variant": VARIANT,
         "seed": int(seed),
-        "patch_b": {
-            s: {k: v for k, v in rec.items() if k != "_arrays"}
-            for s, rec in patch_records.items()
-        },
+        "patch_b": _strip_arrays(patch_records),
     }
     if base_records is not None:
-        json_payload["baseline"] = {
-            s: {k: v for k, v in rec.items() if k != "_arrays"}
-            for s, rec in base_records.items()
-        }
+        json_payload["baseline"] = _strip_arrays(base_records)
     atomic_json_save(output_dir / f"{VARIANT}_calibration_seed{int(seed)}.json", json_payload)
 
     fig, axes = plt.subplots(2, 2, figsize=(13.2, 8.8))
@@ -671,17 +678,14 @@ def main(argv: list | None = None) -> None:
         model_fn=build_model,
         loss_fn=iou_aware_loss,
         detect_fn=custom_detect,
+        post_run_fn=lambda out_dir, args, test_sets: run_iou_calibration_diagnostics(
+            out_dir,
+            seed=args.seeds[0] if args.seeds else 0,
+            test_sets=test_sets,
+        ),
         config=DEFAULT_CONFIG,
         argv=argv,
     )
-
-    parser = argparse.ArgumentParser(add_help=False)
-    add_output_arguments(parser)
-    args, _ = parser.parse_known_args(argv)
-    output_dir = Path(args.output_dir).expanduser()
-    diag_seed = args.seeds[0] if args.seeds else 0
-    with tee_logs(output_dir / "logs" / f"{VARIANT}.log"):
-        run_iou_calibration_diagnostics(output_dir, seed=diag_seed)
 
 
 if __name__ == "__main__":

@@ -214,6 +214,51 @@ def cpu_state_dict(model: torch.nn.Module) -> dict:
     return {name: tensor.detach().cpu() for name, tensor in model.state_dict().items()}
 
 
+@contextmanager
+def _atomic_temp_file(
+    path: Path | str,
+    *,
+    mode: str = "w",
+    encoding: str | None = "utf-8",
+    newline: str | None = None,
+) -> Iterator:
+    """Yield an open sibling temp file that atomically replaces ``path`` after closing.
+
+    Args:
+        path: Final destination path replaced on clean context exit.
+        mode: File open mode (e.g., ``"w"`` or ``"wb"``).
+        encoding: Text encoding passed for non-binary modes.
+        newline: Newline handling passed for non-binary modes (e.g., ``""`` for CSV).
+
+    Yields:
+        Open writable temporary file stream.
+    """
+    target = Path(path)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    kwargs = {
+        "mode": mode,
+        "dir": target.parent,
+        "prefix": f".{target.name}.",
+        "suffix": ".tmp",
+        "delete": False,
+    }
+    if "b" not in mode:
+        kwargs["encoding"] = encoding
+        kwargs["newline"] = newline
+
+    tmp_path = None
+    try:
+        with tempfile.NamedTemporaryFile(**kwargs) as stream:
+            tmp_path = Path(stream.name)
+            yield stream
+            stream.flush()
+            os.fsync(stream.fileno())
+        tmp_path.replace(target)
+    finally:
+        if tmp_path is not None:
+            tmp_path.unlink(missing_ok=True)
+
+
 def atomic_torch_save(path: Path | str, value: object) -> None:
     """Write a PyTorch payload atomically via a temporary file in the same directory.
 
@@ -221,17 +266,8 @@ def atomic_torch_save(path: Path | str, value: object) -> None:
         path: Destination checkpoint or tensor file path.
         value: Serializable Python/PyTorch object passed to ``torch.save``.
     """
-    path = Path(path)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with tempfile.NamedTemporaryFile(
-        mode="wb", dir=path.parent, prefix=f".{path.name}.", suffix=".tmp", delete=False
-    ) as stream:
-        temporary_path = Path(stream.name)
-    try:
-        torch.save(value, temporary_path)
-        temporary_path.replace(path)
-    finally:
-        temporary_path.unlink(missing_ok=True)
+    with _atomic_temp_file(path, mode="wb") as stream:
+        torch.save(value, stream)
 
 
 def atomic_json_save(path: Path | str, value: object) -> None:
@@ -241,27 +277,9 @@ def atomic_json_save(path: Path | str, value: object) -> None:
         path: Destination ``.json`` path.
         value: JSON-serializable object written without allowing ``NaN``/``Infinity``.
     """
-    path = Path(path)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    temporary_path = None
-    try:
-        with tempfile.NamedTemporaryFile(
-            mode="w",
-            encoding="utf-8",
-            dir=path.parent,
-            prefix=f".{path.name}.",
-            suffix=".tmp",
-            delete=False,
-        ) as stream:
-            temporary_path = Path(stream.name)
-            json.dump(value, stream, indent=2, allow_nan=False)
-            stream.write("\n")
-            stream.flush()
-            os.fsync(stream.fileno())
-        temporary_path.replace(path)
-    finally:
-        if temporary_path is not None:
-            temporary_path.unlink(missing_ok=True)
+    with _atomic_temp_file(path, mode="w", encoding="utf-8") as stream:
+        json.dump(value, stream, indent=2, allow_nan=False)
+        stream.write("\n")
 
 
 def summary_path(output_dir: Path | str, variant: str, seed: int) -> Path:
@@ -403,28 +421,27 @@ def _read_csv_rows(results_path: Path) -> list:
 def _atomic_csv_save(results_path: Path, rows: list) -> None:
     """Write ``rows`` atomically to ``results_path`` with ``RESULT_FIELDS`` header."""
     # Rewrite via temp file + replace so an interrupted Drive write never truncates shared results.
-    tmp_path = None
-    try:
-        with tempfile.NamedTemporaryFile(
-            mode="w",
-            newline="",
-            encoding="utf-8",
-            dir=results_path.parent,
-            prefix=f".{results_path.name}.",
-            suffix=".tmp",
-            delete=False,
-        ) as stream:
-            tmp_path = Path(stream.name)
-            writer = csv.DictWriter(stream, fieldnames=RESULT_FIELDS)
-            writer.writeheader()
-            for item in rows:
-                writer.writerow({field: item.get(field, "") for field in RESULT_FIELDS})
-            stream.flush()
-            os.fsync(stream.fileno())
-        tmp_path.replace(results_path)
-    finally:
-        if tmp_path is not None:
-            tmp_path.unlink(missing_ok=True)
+    with _atomic_temp_file(results_path, mode="w", encoding="utf-8", newline="") as stream:
+        writer = csv.DictWriter(stream, fieldnames=RESULT_FIELDS)
+        writer.writeheader()
+        for item in rows:
+            writer.writerow({field: item.get(field, "") for field in RESULT_FIELDS})
+
+
+def order_variants(variants: list | set | dict, baseline_key: str = "baseline") -> list:
+    """Return variant names with ``baseline_key`` first (when present), then sorted alphabetically.
+
+    Args:
+        variants: Collection or mapping of variant identifier keys.
+        baseline_key: Variant slug pinned to index 0 if present.
+
+    Returns:
+        Ordered list of variant names.
+    """
+    keys = list(variants)
+    ordered = [baseline_key] if baseline_key in keys else []
+    ordered.extend(k for k in sorted(keys) if k != baseline_key)
+    return ordered
 
 
 def append_result(

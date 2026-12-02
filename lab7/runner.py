@@ -139,6 +139,7 @@ def run_variant_experiment(
     detect_fn: Callable = detect,
     forward_fn: Callable | None = None,
     on_epoch_end: Callable | None = None,
+    post_run_fn: Callable | None = None,
     config: dict | None = None,
     train_kwargs: dict | None = None,
     argv: list | None = None,
@@ -154,6 +155,7 @@ def run_variant_experiment(
         detect_fn: Inference callable matching ``detect(model, images, layer=...)``.
         forward_fn: Optional custom training forward hook.
         on_epoch_end: Optional per-epoch diagnostic hook.
+        post_run_fn: Optional callback ``(output_dir, args, test_sets) -> None`` run inside ``tee_logs``.
         config: Hyperparameter dictionary persisted in checkpoints and summaries.
         train_kwargs: Extra keyword arguments forwarded to ``train_detr``.
         argv: Optional CLI argument list for programmatic invocation.
@@ -214,5 +216,7 @@ def run_variant_experiment(
             baseline_detections=None if is_baseline else load_baseline_detections(output_dir, test_sets, seed=0, n=4),
         )
         print(f"Saved {variant} figures:", [str(p) for p in saved_figs])
+        if post_run_fn is not None:
+            post_run_fn(output_dir, args, test_sets)
         return {"histories": histories, "summaries": summaries, "agg": agg}
 

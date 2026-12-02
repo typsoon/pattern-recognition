@@ -18,7 +18,7 @@ import numpy as np
 import torch
 from torchvision.ops import box_iou
 
-from experiment_utils import summarize_seeds
+from experiment_utils import order_variants, summarize_seeds
 
 VARIANT_COLORS = {
     "baseline": "#4b5563",
@@ -32,6 +32,42 @@ FALLBACK_COLORS = ("#7c3aed", "#dc2626", "#0891b2", "#db2777", "#65a30d")
 def _variant_color(variant: str, idx: int = 0) -> str:
     """Return a consistent hex color for known or fallback Task 7 variant names."""
     return VARIANT_COLORS.get(variant, FALLBACK_COLORS[idx % len(FALLBACK_COLORS)])
+
+
+def label_bars(
+    ax: plt.Axes,
+    bars: object,
+    tops: list,
+    values: list,
+    *,
+    fmt: str = "{:.1f}",
+    offset: float = 2.0,
+    fontsize: float = 8.5,
+    bold: bool = False,
+) -> None:
+    """Annotate each bar cleanly above ``tops + offset``.
+
+    Args:
+        ax: Matplotlib axes containing ``bars``.
+        bars: BarContainer returned by ``ax.bar(...)``.
+        tops: Y-reference heights (e.g., bar + SD + marker) above which labels sit.
+        values: Numeric values formatted into each label string.
+        fmt: Format template applied to each value.
+        offset: Vertical padding above ``tops``.
+        fontsize: Text size passed to ``ax.text``.
+        bold: Render labels in bold weight when ``True``.
+    """
+    weight = "bold" if bold else "normal"
+    for bar, top, val in zip(bars, tops, values):
+        ax.text(
+            bar.get_x() + bar.get_width() / 2,
+            float(top) + offset,
+            fmt.format(val),
+            ha="center",
+            va="bottom",
+            fontsize=fontsize,
+            fontweight=weight,
+        )
 
 
 def save_and_show(
@@ -579,8 +615,15 @@ def _plot_map_panel(
             x - width / 2, b_nms, marker="D", s=46, facecolor="#ffffff",
             edgecolor="#111827", linewidth=1.4, zorder=5, label="With NMS@0.7",
         )
-        for bar, val, sd, nms_val in zip(bars_b, b_means, b_stds, b_nms):
-            ax.text(bar.get_x() + bar.get_width() / 2, max(val + sd, nms_val) + 2.0, f"{val:.1f}", ha="center", va="bottom", fontsize=8.5)
+        label_bars(
+            ax,
+            bars_b,
+            [max(val + sd, nms_val) for val, sd, nms_val in zip(b_means, b_stds, b_nms)],
+            b_means,
+            fmt="{:.1f}",
+            offset=2.0,
+            fontsize=8.5,
+        )
         v_pos = x + width / 2
     else:
         v_pos = x
@@ -596,8 +639,16 @@ def _plot_map_panel(
         v_pos, v_nms, marker="D", s=46, facecolor="#ffffff",
         edgecolor="#111827", linewidth=1.4, zorder=5, label="With NMS@0.7" if not b_agg else None,
     )
-    for bar, val, sd, nms_val in zip(bars_v, v_means, v_stds, v_nms):
-        ax.text(bar.get_x() + bar.get_width() / 2, max(val + sd, nms_val) + 2.0, f"{val:.1f}", ha="center", va="bottom", fontsize=8.5, fontweight="bold")
+    label_bars(
+        ax,
+        bars_v,
+        [max(val + sd, nms_val) for val, sd, nms_val in zip(v_means, v_stds, v_nms)],
+        v_means,
+        fmt="{:.1f}",
+        offset=2.0,
+        fontsize=8.5,
+        bold=True,
+    )
 
     ax.set_xticks(x, ["Scattered", "Flock"])
     ax.set_ylim(0, 114)
@@ -624,14 +675,18 @@ def _plot_duplicate_panel(
         b_dups = [b_agg["scattered_dup_rate"][0], b_agg["flock_dup_rate"][0]]
         b_dup_sd = [b_agg["scattered_dup_rate"][1], b_agg["flock_dup_rate"][1]]
         bars_b = ax.bar(x - width / 2, b_dups, width, yerr=b_dup_sd, capsize=4, color=b_color, alpha=0.88)
-        for bar, val, sd in zip(bars_b, b_dups, b_dup_sd):
-            ax.text(bar.get_x() + bar.get_width() / 2, val + sd + 0.015, f"{val:.2f}", ha="center", va="bottom", fontsize=8.5)
+        label_bars(
+            ax, bars_b, [d + s for d, s in zip(b_dups, b_dup_sd)], b_dups,
+            fmt="{:.2f}", offset=0.015, fontsize=8.5,
+        )
 
     v_dups = [v_agg["scattered_dup_rate"][0], v_agg["flock_dup_rate"][0]]
     v_dup_sd = [v_agg["scattered_dup_rate"][1], v_agg["flock_dup_rate"][1]]
     bars_v = ax.bar(v_pos, v_dups, width, yerr=v_dup_sd, capsize=4, color=v_color, alpha=0.9)
-    for bar, val, sd in zip(bars_v, v_dups, v_dup_sd):
-        ax.text(bar.get_x() + bar.get_width() / 2, val + sd + 0.015, f"{val:.2f}", ha="center", va="bottom", fontsize=8.5, fontweight="bold")
+    label_bars(
+        ax, bars_v, [d + s for d, s in zip(v_dups, v_dup_sd)], v_dups,
+        fmt="{:.2f}", offset=0.015, fontsize=8.5, bold=True,
+    )
 
     max_dup = max([0.25] + [d + s for d, s in zip(v_dups, v_dup_sd)] + [d + s for d, s in zip(b_dups, b_dup_sd)])
     ax.set_xticks(x, ["Scattered", "Flock"])
@@ -774,9 +829,16 @@ def _plot_comparison_map_panel(
     nms_means = [a[nms_key][0] for a in aggs]
     bars = ax.bar(x, means, width=0.55, yerr=stds, capsize=4, color=colors, alpha=0.9)
     ax.scatter(x, nms_means, marker="D", s=48, facecolor="#ffffff", edgecolor="#111827", linewidth=1.5, zorder=5)
-    for bar, val, sd, nms_val in zip(bars, means, stds, nms_means):
-        top = max(val + sd, nms_val)
-        ax.text(bar.get_x() + bar.get_width() / 2, top + 2.0, f"{val:.1f}", ha="center", va="bottom", fontsize=8.8, fontweight="bold")
+    label_bars(
+        ax,
+        bars,
+        [max(val + sd, nms_val) for val, sd, nms_val in zip(means, stds, nms_means)],
+        means,
+        fmt="{:.1f}",
+        offset=2.0,
+        fontsize=8.8,
+        bold=True,
+    )
     ax.set_xticks(x, labels, rotation=15, ha="right")
     ax.set_ylim(0, 114)
     ax.set_ylabel("mAP@0.5 (%)")
@@ -791,10 +853,8 @@ def _plot_comparison_dup_panel(ax: plt.Axes, aggs: list, *, x: np.ndarray, label
     f_dups = [a["flock_dup_rate"][0] for a in aggs]
     b1 = ax.bar(x - w / 2, s_dups, width=w, color="#0ea5e9", alpha=0.9)
     b2 = ax.bar(x + w / 2, f_dups, width=w, color="#f43f5e", alpha=0.9)
-    for bar, val in zip(b1, s_dups):
-        ax.text(bar.get_x() + bar.get_width() / 2, val + 0.012, f"{val:.2f}", ha="center", va="bottom", fontsize=8)
-    for bar, val in zip(b2, f_dups):
-        ax.text(bar.get_x() + bar.get_width() / 2, val + 0.012, f"{val:.2f}", ha="center", va="bottom", fontsize=8)
+    label_bars(ax, b1, s_dups, s_dups, fmt="{:.2f}", offset=0.012, fontsize=8.0)
+    label_bars(ax, b2, f_dups, f_dups, fmt="{:.2f}", offset=0.012, fontsize=8.0)
     max_d = max([0.25] + s_dups + f_dups)
     ax.set_xticks(x, labels, rotation=15, ha="right")
     ax.set_ylim(0, min(1.05, max_d * 1.28))
@@ -824,8 +884,7 @@ def plot_all_variants_comparison(
     if not summaries_by_variant:
         raise ValueError("No summaries provided for cross-variant comparison.")
 
-    ordered = [baseline_key] if baseline_key in summaries_by_variant else []
-    ordered.extend(k for k in sorted(summaries_by_variant) if k != baseline_key)
+    ordered = order_variants(summaries_by_variant, baseline_key=baseline_key)
 
     aggs = [summarize_seeds(summaries_by_variant[k]) for k in ordered]
     colors = [_variant_color(k, idx) for idx, k in enumerate(ordered)]

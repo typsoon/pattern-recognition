@@ -12,6 +12,7 @@ import argparse
 from experiment_utils import (
     add_output_arguments,
     load_all_summaries,
+    order_variants,
     prepare_output_dir,
     summarize_seeds,
     tee_logs,
@@ -66,9 +67,7 @@ def main(argv: list | None = None) -> None:
             print(f"No '*_seed*.json' summaries found in {output_dir}.")
             return
 
-        ordered = (["baseline"] if "baseline" in grouped else []) + [
-            k for k in sorted(grouped) if k != "baseline"
-        ]
+        ordered = order_variants(grouped)
         aggs = {k: summarize_seeds(grouped[k]) for k in ordered}
         base = aggs.get("baseline")
 
