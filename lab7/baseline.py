@@ -4,6 +4,8 @@ Run directly via `%run baseline.py` in Colab to train/load seeds 0, 1, 2, record
 the reference JSON summaries and `results.csv` rows, and generate baseline figures.
 """
 
+from __future__ import annotations
+
 from evaluation import detect
 from loss import detr_loss
 from network import TinyDETR
@@ -14,7 +16,12 @@ VARIANT_LABEL = "Baseline TinyDETR"
 __all__ = ["VARIANT", "VARIANT_LABEL", "load_baseline_detections", "main"]
 
 
-def main(argv=None):
+def main(argv: list | None = None) -> None:
+    """Train or load the shared TinyDETR baseline across configured seeds and generate plots.
+
+    Args:
+        argv: Optional CLI argument list overriding ``sys.argv``.
+    """
     run_variant_experiment(
         variant=VARIANT,
         variant_label=VARIANT_LABEL,

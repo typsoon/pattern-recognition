@@ -5,8 +5,13 @@ scoring (e.g., sigmoid focal logits instead of softmax) should pass `detect=cust
 to `evaluate(model, detect=custom_detect)` and `evaluate_full_suite(model, detect=custom_detect)`.
 """
 
+from __future__ import annotations
+
+from collections.abc import Callable
+
 import numpy as np
 import torch
+import torch.nn as nn
 from torchvision.ops import batched_nms, box_iou
 
 from common import C, SIZE, corners, load_datasets
@@ -71,20 +76,45 @@ def evaluate(model, detect=detect, test_sets=None):
     return result
 
 
-def _mAP_from_detections(detections, objects):
+def _mAP_from_detections(detections: list, objects: list) -> float:
+    """Compute mean AP@0.5 percentage across all classes from precomputed detections.
+
+    Args:
+        detections: Per-image prediction dictionaries returned by ``detect``.
+        objects: Per-image ground-truth ``(boxes, labels)`` tuples.
+
+    Returns:
+        Mean average precision percentage rounded to one decimal place.
+    """
     return round(100 * float(np.mean([average_precision(detections, objects, c) for c in range(C)])), 1)
 
 
 @torch.no_grad()
-def duplicate_stats(detections, objects, *, min_score=0.3, iou_threshold=0.5):
-    """Aggregate duplicate detection statistics across a dataset split at `min_score`."""
+def duplicate_stats(
+    detections: list,
+    objects: list,
+    *,
+    min_score: float = 0.3,
+    iou_threshold: float = 0.5,
+) -> dict:
+    """Aggregate duplicate detection statistics across a dataset split at ``min_score``.
+
+    Args:
+        detections: Per-image prediction dictionaries returned by ``detect``.
+        objects: Per-image ground-truth ``(boxes, labels)`` tuples.
+        min_score: Minimum confidence threshold for kept predictions.
+        iou_threshold: Minimum IoU required to match a prediction to a ground-truth box.
+
+    Returns:
+        Dictionary containing ``duplicate_rate``, ``duplicates_per_object``, and raw counts.
+    """
     n_objects = 0
     n_kept = 0
     n_primary = 0
     n_duplicates = 0
     n_false_positives = 0
 
-    # Uses `classify_detections()` so duplicate counts mirror `average_precision`'s greedy top-score matching.
+    # Uses `classify_detections()` so duplicate counts mirror `average_precision`'s greedy matching.
     for det, obj in zip(detections, objects):
         info = classify_detections(det, obj, min_score=min_score, iou_threshold=iou_threshold)
         n_objects += info["n_objects"]
@@ -105,8 +135,16 @@ def duplicate_stats(detections, objects, *, min_score=0.3, iou_threshold=0.5):
 
 
 @torch.no_grad()
-def apply_nms_to_detections(detections, nms_iou=0.7):
-    """Apply `batched_nms` to returned detections (works with any custom_detect signature)."""
+def apply_nms_to_detections(detections: list, nms_iou: float = 0.7) -> list:
+    """Apply ``batched_nms`` to returned detections.
+
+    Args:
+        detections: Per-image prediction dictionaries returned by any detect callable.
+        nms_iou: IoU suppression threshold passed to ``batched_nms``.
+
+    Returns:
+        Filtered per-image detection dictionaries in the same schema as ``detect``.
+    """
     filtered = []
     for det in detections:
         keep = batched_nms(det["boxes"], det["scores"], det["labels"], nms_iou)
@@ -121,8 +159,23 @@ def apply_nms_to_detections(detections, nms_iou=0.7):
 
 
 @torch.no_grad()
-def evaluate_with_nms(model, detect=detect, test_sets=None, nms_iou=0.7):
-    """Diagnostic-only mAP with NMS applied to detections (never replaces `evaluate()`)."""
+def evaluate_with_nms(
+    model: nn.Module,
+    detect: Callable = detect,
+    test_sets: dict | None = None,
+    nms_iou: float = 0.7,
+) -> dict:
+    """Compute diagnostic-only mAP with NMS applied (never replaces ``evaluate()``).
+
+    Args:
+        model: Trained detection model under evaluation.
+        detect: Detection callable matching the starter ``detect(model, images)`` signature.
+        test_sets: Optional mapping from split name to ``(images, objects)``. Loaded if omitted.
+        nms_iou: IoU suppression threshold passed to ``apply_nms_to_detections``.
+
+    Returns:
+        Mapping from split name to mAP@0.5 percentage after NMS.
+    """
     if test_sets is None:
         _, _, _, test_sets = load_datasets()
     result = {}
@@ -133,8 +186,23 @@ def evaluate_with_nms(model, detect=detect, test_sets=None, nms_iou=0.7):
 
 
 @torch.no_grad()
-def layer_mAP(model, detect=detect, test_sets=None, n_layers=3):
-    """Evaluate no-NMS mAP@0.5 across every decoder layer `0 .. n_layers - 1`."""
+def layer_mAP(
+    model: nn.Module,
+    detect: Callable = detect,
+    test_sets: dict | None = None,
+    n_layers: int = 3,
+) -> dict:
+    """Evaluate no-NMS mAP@0.5 across every decoder layer ``0 .. n_layers - 1``.
+
+    Args:
+        model: Trained detection model supporting ``detect(model, images, layer=...)``.
+        detect: Detection callable accepting an optional ``layer`` keyword argument.
+        test_sets: Optional mapping from split name to ``(images, objects)``. Loaded if omitted.
+        n_layers: Number of decoder layers to probe.
+
+    Returns:
+        Mapping from split name to lists of per-layer mAP@0.5 percentages.
+    """
     if test_sets is None:
         _, _, _, test_sets = load_datasets()
     out = {}
@@ -147,16 +215,72 @@ def layer_mAP(model, detect=detect, test_sets=None, n_layers=3):
 
 
 @torch.no_grad()
-def evaluate_full_suite(
-    model,
-    detect=detect,
-    test_sets=None,
+def _evaluate_split(
+    model: nn.Module,
+    images: torch.Tensor,
+    objects: list,
     *,
-    n_layers=3,
-    min_score_dup=0.3,
-    nms_iou=0.7,
-):
-    """Run standard evaluation + NMS comparison + duplicate stats + per-layer mAP in one pass."""
+    detect_fn: Callable,
+    n_layers: int,
+    min_score_dup: float,
+    nms_iou: float,
+) -> dict:
+    """Compute primary and diagnostic metrics for a single dataset split.
+
+    Args:
+        model: Model under evaluation.
+        images: Image tensor batch for one split.
+        objects: Ground-truth ``(boxes, labels)`` list for the split.
+        detect_fn: Detection callable used for inference.
+        n_layers: Number of decoder layers to evaluate.
+        min_score_dup: Minimum confidence score used for duplicate statistics.
+        nms_iou: IoU threshold for the NMS diagnostic pass.
+
+    Returns:
+        Dictionary containing ``map_no_nms``, ``map_nms``, ``dup_stats``, and ``per_layer_map``.
+    """
+    # Reuse final-layer predictions for no-NMS mAP, NMS@0.7 diagnostic, dup stats, and last layer mAP.
+    last_dets = detect_fn(model, images)
+    map_no_nms = _mAP_from_detections(last_dets, objects)
+    map_nms = _mAP_from_detections(apply_nms_to_detections(last_dets, nms_iou=nms_iou), objects)
+    dup_stats = duplicate_stats(last_dets, objects, min_score=min_score_dup)
+
+    per_layer = [
+        _mAP_from_detections(detect_fn(model, images, layer=layer_idx), objects)
+        for layer_idx in range(max(n_layers - 1, 0))
+    ]
+    per_layer.append(map_no_nms)
+    return {
+        "map_no_nms": map_no_nms,
+        "map_nms": map_nms,
+        "dup_stats": dup_stats,
+        "per_layer_map": per_layer,
+    }
+
+
+@torch.no_grad()
+def evaluate_full_suite(
+    model: nn.Module,
+    detect: Callable = detect,
+    test_sets: dict | None = None,
+    *,
+    n_layers: int = 3,
+    min_score_dup: float = 0.3,
+    nms_iou: float = 0.7,
+) -> dict:
+    """Run standard evaluation + NMS comparison + duplicate stats + per-layer mAP in one pass.
+
+    Args:
+        model: Trained detection model under evaluation.
+        detect: Detection callable matching ``detect(model, images, layer=...)``.
+        test_sets: Optional mapping from split name to ``(images, objects)``. Loaded if omitted.
+        n_layers: Number of decoder layers to evaluate.
+        min_score_dup: Minimum confidence score used for duplicate statistics.
+        nms_iou: IoU threshold used for the NMS diagnostic metric.
+
+    Returns:
+        Standard suite dictionary consumed by ``train_or_load`` and ``save_summary``.
+    """
     if test_sets is None:
         _, _, _, test_sets = load_datasets()
 
@@ -167,22 +291,20 @@ def evaluate_full_suite(
     layer_mAP_no_nms = {}
 
     for kind, (images, objects) in test_sets.items():
-        # Reuse final-layer predictions for no-NMS mAP, NMS@0.7 diagnostic, dup stats, and last layer mAP.
-        last_dets = detect(model, images)
-        mAP_no_nms[kind] = _mAP_from_detections(last_dets, objects)
-        mAP_nms_07[kind] = _mAP_from_detections(
-            apply_nms_to_detections(last_dets, nms_iou=nms_iou), objects
+        split_metrics = _evaluate_split(
+            model,
+            images,
+            objects,
+            detect_fn=detect,
+            n_layers=n_layers,
+            min_score_dup=min_score_dup,
+            nms_iou=nms_iou,
         )
-        stats = duplicate_stats(last_dets, objects, min_score=min_score_dup)
-        duplicate_rate_at_03[kind] = stats["duplicate_rate"]
-        duplicate_details_at_03[kind] = stats
-
-        per_layer = [
-            _mAP_from_detections(detect(model, images, layer=layer_idx), objects)
-            for layer_idx in range(max(n_layers - 1, 0))
-        ]
-        per_layer.append(mAP_no_nms[kind])
-        layer_mAP_no_nms[kind] = per_layer
+        mAP_no_nms[kind] = split_metrics["map_no_nms"]
+        mAP_nms_07[kind] = split_metrics["map_nms"]
+        duplicate_rate_at_03[kind] = split_metrics["dup_stats"]["duplicate_rate"]
+        duplicate_details_at_03[kind] = split_metrics["dup_stats"]
+        layer_mAP_no_nms[kind] = split_metrics["per_layer_map"]
 
     return {
         "mAP_no_nms": mAP_no_nms,

@@ -63,7 +63,9 @@ This directory already provides the shared, modular Task 7 infrastructure (datas
    - `{variant}_vs_baseline_metrics.png` (mAP no-NMS + NMS@0.7, dup@0.3, layer progression)
    - `{variant}_detections_{split}_clear.png` and `{variant}_detections_{split}_vs_baseline.png` (`scattered`, `flock`)
    For any extra Part 1 / Part 2 diagnostic plot, use `save_and_show(fig, output_dir / "figures" / "...")` and place legends **outside** the axes so labels never overlap data.
-3. **Code defense readability:**
+3. **Code defense readability & style:**
    - Every defender must be able to explain every file and function immediately.
-   - Keep functions short, single-purpose, and flat (no duplicated helper logic).
+   - Give **every** public and private function a clear docstring (one-line summary + concise `Args`/`Returns` where non-obvious).
+   - Use **simple, readable type annotations** (`from __future__ import annotations`, built-in containers like `dict`/`list`/`tuple`, `Path | None`, `torch.Tensor`, `nn.Module`); avoid nested generic types (no `dict[str, tuple[list[...], ...]]`).
+   - Follow the **Single Responsibility Principle (SRP)** with shallow nesting: break multi-stage logic into small, focused helper functions and use early returns instead of deep `if` nesting or duplicated helper logic.
    - Add concise comments explaining **non-obvious design decisions** (e.g., why logit space preserves bounds, why attention masks block leakage, why `fp32` is cast before GIoU), without narrating obvious lines.

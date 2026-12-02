@@ -5,6 +5,8 @@ comes directly from `07_detr_starter.py`, plus `load_datasets()` to generate/cac
 the fixed splits (`seed=0` train, `seed=1` scattered test, `seed=2` flock test).
 """
 
+from __future__ import annotations
+
 import logging
 import math
 import tempfile
@@ -109,41 +111,103 @@ def show(images, objects, detections=None, min_score=.3, n=4):
     plt.show()
 
 
-def load_datasets(use_cache=True, cache_path=None):
+def _try_load_cached_datasets(cache_path: Path) -> tuple | None:
+    """Attempt to load and validate cached Task 7 train/test splits from disk.
+
+    Args:
+        cache_path: Path to the CPU tensor cache file created by `_save_dataset_cache`.
+
+    Returns:
+        Tuple ``(train_images, train_objects, train_targets, test_sets)`` moved to CUDA
+        if the cache exists and matches Task 7 split shapes, or ``None`` otherwise.
+    """
+    if not cache_path.is_file():
+        return None
+
+    start = time.time()
+    payload = torch.load(cache_path, map_location="cpu", weights_only=False)
+    train_images = payload["train_images"].to(device)
+    train_objects = [(b.clone(), l.clone()) for b, l in payload["train_objects"]]
+    test_sets = {
+        kind: (imgs.to(device), [(b.clone(), l.clone()) for b, l in objs])
+        for kind, (imgs, objs) in payload["test_sets"].items()
+    }
+
+    # Guard against stale or corrupted caches by checking exact Task 7 split dimensions.
+    valid_shapes = (
+        tuple(train_images.shape) == (6000, 3, SIZE, SIZE)
+        and tuple(test_sets["scattered"][0].shape) == (400, 3, SIZE, SIZE)
+        and tuple(test_sets["flock"][0].shape) == (400, 3, SIZE, SIZE)
+    )
+    if not valid_shapes:
+        return None
+
+    train_targets = to_targets(train_objects)
+    logging.info("Loaded cached datasets from %s (%.1f s)", cache_path, time.time() - start)
+    return (train_images, train_objects, train_targets, test_sets)
+
+
+def _save_dataset_cache(
+    cache_path: Path,
+    train_images: torch.Tensor,
+    train_objects: list,
+    test_sets: dict,
+) -> None:
+    """Persist generated Task 7 datasets to CPU storage using an atomic write.
+
+    Args:
+        cache_path: Destination file path on local storage.
+        train_images: Training image tensor to move to CPU before serializing.
+        train_objects: Ground-truth boxes and labels for each training image.
+        test_sets: Mapping from split name to ``(images, objects)`` tuples.
+    """
+    cache_path.parent.mkdir(parents=True, exist_ok=True)
+    payload = {
+        "train_images": train_images.cpu(),
+        "train_objects": [(b.cpu(), l.cpu()) for b, l in train_objects],
+        "test_sets": {
+            kind: (imgs.cpu(), [(b.cpu(), l.cpu()) for b, l in objs])
+            for kind, (imgs, objs) in test_sets.items()
+        },
+    }
+    # Write to a sibling temp file then atomically swap so interrupted runs never corrupt cache.
+    with tempfile.NamedTemporaryFile(
+        mode="wb", dir=cache_path.parent, prefix=f".{cache_path.name}.", suffix=".tmp", delete=False
+    ) as stream:
+        tmp_path = Path(stream.name)
+    try:
+        torch.save(payload, tmp_path)
+        tmp_path.replace(cache_path)
+    finally:
+        tmp_path.unlink(missing_ok=True)
+
+
+def load_datasets(use_cache: bool = True, cache_path: Path | str | None = None) -> tuple:
     """Load or generate the fixed Task 7 train/test splits on CUDA.
 
-    Returns ``(train_images, train_objects, train_targets, test_sets)``.
-    Caches the CPU tensors in local temp storage so repeated ``%run`` script
-    invocations inside a Colab session skip ~25s of scene generation.
+    Args:
+        use_cache: When ``True``, read/write cached CPU tensors in local temp storage so
+            repeated ``%run`` script invocations inside a Colab session skip ~25s of scene generation.
+        cache_path: Optional override for the cache file path. Defaults to local temp storage.
+
+    Returns:
+        Tuple ``(train_images, train_objects, train_targets, test_sets)``.
     """
     global _DATASET_CACHE
     if _DATASET_CACHE is not None:
         return _DATASET_CACHE
 
-    if cache_path is None:
-        # Store the regenerated dataset cache on local SSD (/tmp) rather than Drive to avoid slow network I/O.
-        cache_path = Path(tempfile.gettempdir()) / "lab7_detr_datasets_seed0_1_2.pt"
-    else:
-        cache_path = Path(cache_path)
+    # Store the regenerated dataset cache on local SSD (/tmp) rather than Drive to avoid slow network I/O.
+    resolved_cache = (
+        Path(tempfile.gettempdir()) / "lab7_detr_datasets_seed0_1_2.pt"
+        if cache_path is None
+        else Path(cache_path)
+    )
 
-    if use_cache and cache_path.is_file():
-        start = time.time()
-        payload = torch.load(cache_path, map_location="cpu", weights_only=False)
-        train_images = payload["train_images"].to(device)
-        train_objects = [(b.clone(), l.clone()) for b, l in payload["train_objects"]]
-        test_sets = {
-            kind: (imgs.to(device), [(b.clone(), l.clone()) for b, l in objs])
-            for kind, (imgs, objs) in payload["test_sets"].items()
-        }
-        # Guard against stale/corrupted caches by checking the exact split dimensions.
-        if (
-            tuple(train_images.shape) == (6000, 3, SIZE, SIZE)
-            and tuple(test_sets["scattered"][0].shape) == (400, 3, SIZE, SIZE)
-            and tuple(test_sets["flock"][0].shape) == (400, 3, SIZE, SIZE)
-        ):
-            train_targets = to_targets(train_objects)
-            _DATASET_CACHE = (train_images, train_objects, train_targets, test_sets)
-            logging.info("Loaded cached datasets from %s (%.1f s)", cache_path, time.time() - start)
+    if use_cache:
+        cached = _try_load_cached_datasets(resolved_cache)
+        if cached is not None:
+            _DATASET_CACHE = cached
             return _DATASET_CACHE
 
     start = time.time()
@@ -161,24 +225,7 @@ def load_datasets(use_cache=True, cache_path=None):
     )
 
     if use_cache:
-        cache_path.parent.mkdir(parents=True, exist_ok=True)
-        payload = {
-            "train_images": train_images.cpu(),
-            "train_objects": [(b.cpu(), l.cpu()) for b, l in train_objects],
-            "test_sets": {
-                kind: (imgs.cpu(), [(b.cpu(), l.cpu()) for b, l in objs])
-                for kind, (imgs, objs) in test_sets.items()
-            },
-        }
-        with tempfile.NamedTemporaryFile(
-            mode="wb", dir=cache_path.parent, prefix=f".{cache_path.name}.", suffix=".tmp", delete=False
-        ) as stream:
-            tmp_path = Path(stream.name)
-        try:
-            torch.save(payload, tmp_path)
-            tmp_path.replace(cache_path)
-        finally:
-            tmp_path.unlink(missing_ok=True)
+        _save_dataset_cache(resolved_cache, train_images, train_objects, test_sets)
 
     _DATASET_CACHE = (train_images, train_objects, train_targets, test_sets)
     return _DATASET_CACHE
