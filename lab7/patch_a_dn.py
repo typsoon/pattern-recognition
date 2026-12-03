@@ -1,13 +1,17 @@
 """Person A: training-only DN queries; inference retains the unchanged TinyDETR path.
 
-Run: %run patch_a_dn.py
+Run: %run patch_a_dn.py --dn-weight 0.1
+Use sweep_dn_weight.py to choose between disabled DN and weights 0.1 / 1.0 on held-out training images.
 The shared runner reports duplicates at score 0.3 on scattered/flock scenes.
 Use make_assignment_flip_hook() for either this model or a baseline training run
 on the same fixed training probe; epoch-one flip rate has no previous reference.
 """
 from __future__ import annotations
 
+import argparse
+import math
 import weakref
+from functools import partial
 
 import torch
 import torch.nn.functional as F
@@ -21,7 +25,7 @@ from network import TinyDETR
 VARIANT = "patch_a_dn"
 VARIANT_LABEL = "Patch A (DN-DETR)"
 DEFAULT_CONFIG = {"d": 128, "n_queries": 40, "dn_groups": 3,
-                  "center_noise": 0.1, "scale_noise": 0.2, "label_noise": 0.2}
+                  "center_noise": 0.1, "scale_noise": 0.2, "label_noise": 0.2, "dn_weight": 1.0}
 
 
 def _targets(targets):
@@ -112,13 +116,15 @@ def dn_forward(model, images, targets):
     return model.denoising_forward(images, targets)
 
 
-def dn_loss(model_out, targets):
-    """Starter matching loss + directly indexed clean-target DN loss at every layer.
+def dn_loss(model_out, targets, *, dn_weight: float = 1.0):
+    """Starter matching loss + dn_weight * direct DN loss at every layer.
 
     Normalize DN box losses by the number of valid repeated targets, so three
     groups provide three examples per object without tripling the loss weight.
     Padded slots are excluded from both classification and box supervision.
     """
+    if not math.isfinite(dn_weight) or dn_weight < 0:
+        raise ValueError("dn_weight must be finite and nonnegative")
     targets = _targets(targets)
     outputs = model_out["matching"] if isinstance(model_out, dict) else model_out
     if sum(len(t[0]) for t in targets):
@@ -132,7 +138,7 @@ def dn_loss(model_out, targets):
     # detr_loss initializes its accumulator with 0; narrow its inferred int | Tensor result.
     assert isinstance(matching_loss, torch.Tensor)
     dn_total = matching_loss.new_zeros(())
-    if isinstance(model_out, dict):
+    if dn_weight > 0 and isinstance(model_out, dict):
         meta = model_out["dn_meta"]
         valid = meta["valid"]
         if valid.any():
@@ -142,8 +148,9 @@ def dn_loss(model_out, targets):
                 dn_total = dn_total + F.cross_entropy(logits[valid].float(), labels)
                 dn_total = dn_total + 5 * F.l1_loss(pred, true, reduction="sum") / len(true)
                 dn_total = dn_total + 2 * generalized_box_iou_loss(corners(pred), corners(true), reduction="mean")
-    return matching_loss + dn_total, {"matching_loss": matching_loss.detach().item(),
-                                      "dn_loss": dn_total.detach().item()}
+    return matching_loss + dn_weight * dn_total, {"matching_loss": matching_loss.detach().item(),
+                                      "dn_loss": dn_total.detach().item(),
+                                      "weighted_dn_loss": (dn_weight * dn_total).detach().item()}
 
 
 def make_assignment_flip_hook(probe_size=32):
@@ -189,10 +196,21 @@ def main(argv=None):
     from runner import run_variant_experiment
 
     from evaluation import detect
+    parser = argparse.ArgumentParser(add_help=False)
+    parser.add_argument("--dn-weight", type=float, default=1.0)
+    args, remaining = parser.parse_known_args(argv)
+    if not math.isfinite(args.dn_weight) or args.dn_weight < 0:
+        parser.error("--dn-weight must be finite and nonnegative")
+    # Weight zero is a true baseline: no extra parameters, DN tokens, or noise RNG draws.
+    enabled = args.dn_weight > 0
+    variant = VARIANT if args.dn_weight == 1 else f"{VARIANT}_weight{args.dn_weight}"
     run_variant_experiment(
-        variant=VARIANT, variant_label=VARIANT_LABEL, model_fn=build_model,
-        loss_fn=dn_loss, detect_fn=detect, forward_fn=dn_forward,
-        on_epoch_end=make_assignment_flip_hook(), config=DEFAULT_CONFIG, argv=argv,
+        variant=variant, variant_label=f"{VARIANT_LABEL}, DN weight {args.dn_weight:g}",
+        model_fn=build_model if enabled else TinyDETR,
+        loss_fn=partial(dn_loss, dn_weight=args.dn_weight), detect_fn=detect,
+        forward_fn=dn_forward if enabled else None,
+        on_epoch_end=make_assignment_flip_hook(),
+        config={**DEFAULT_CONFIG, "dn_weight": args.dn_weight}, argv=remaining,
     )
 
 
