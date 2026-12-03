@@ -13,7 +13,6 @@ import torch.nn as nn
 
 from common import device
 from experiment_utils import (
-    append_result,
     atomic_json_save,
     atomic_torch_save,
     cpu_state_dict,
@@ -191,7 +190,6 @@ def _load_cached_run(
     model_fn: Callable,
     eval_fn: Callable | None,
     config: dict | None,
-    note: str,
 ) -> tuple:
     """Restore a completed run from cached checkpoint/history files and backfill summary if needed.
 
@@ -203,7 +201,6 @@ def _load_cached_run(
         model_fn: Zero-argument callable constructing the model architecture.
         eval_fn: Optional evaluation suite callable used if the summary JSON is missing.
         config: Hyperparameter config recorded if regenerating a missing summary.
-        note: CSV annotation note.
 
     Returns:
         Tuple ``(model, history, summary)``.
@@ -228,7 +225,6 @@ def _load_cached_run(
         )
         save_summary(output_dir, summary)
 
-    append_result(output_dir, summary, note=note or "cached")
     return model, history, summary
 
 
@@ -246,8 +242,8 @@ def train_or_load(
 ) -> tuple:
     """Return ``(model, history, summary)`` from Drive cache or by running ``train_fn()``.
 
-    Ensures weights, per-epoch history, standard JSON summary, and ``results.csv``
-    are saved atomically after training so Colab disconnects never lose finished work.
+    Ensures weights, per-epoch history, and the standard JSON summary are saved atomically
+    after training so Colab disconnects never lose finished work.
 
     Args:
         output_dir: Shared artifact directory.
@@ -258,11 +254,12 @@ def train_or_load(
         eval_fn: Evaluation callable returning the standard summary metrics dictionary.
         config: Hyperparameter metadata saved in checkpoint and summary files.
         force_retrain: Ignore existing checkpoint/history files and train from scratch.
-        note: Optional annotation passed to ``append_result``.
+        note: Deprecated compatibility parameter kept for existing callers.
 
     Returns:
         Tuple ``(model, history, summary)``.
     """
+    del note
     paths = checkpoint_paths(output_dir, variant, seed)
     has_cache = paths["ckpt"].is_file() and paths["history"].is_file()
     if not force_retrain and has_cache:
@@ -274,7 +271,6 @@ def train_or_load(
             model_fn=model_fn,
             eval_fn=eval_fn,
             config=config,
-            note=note,
         )
 
     run = train_fn()
@@ -304,7 +300,6 @@ def train_or_load(
         eval_fn=eval_fn,
     )
     save_summary(output_dir, summary)
-    append_result(output_dir, summary, note=note or "trained")
     logging.info("Saved checkpoint and summary for %s (seed=%s)", variant, seed)
     return model, history, summary
 

@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import argparse
 from collections.abc import Iterator
-import csv
 import json
 import os
 import random
@@ -19,7 +18,6 @@ import numpy as np
 import torch
 
 DEFAULT_OUTPUT_DIR = Path("/content/drive/MyDrive/pr_task7")
-LAB_DIR = Path(__file__).resolve().parent
 REQUIRED_SUMMARY_KEYS = (
     "variant",
     "seed",
@@ -29,20 +27,6 @@ REQUIRED_SUMMARY_KEYS = (
     "mAP_nms_07",
     "duplicate_rate_at_03",
     "layer_mAP_no_nms",
-)
-RESULT_FIELDS = (
-    "variant",
-    "seed",
-    "epochs",
-    "train_time_sec",
-    "scattered_mAP",
-    "flock_mAP",
-    "scattered_mAP_nms07",
-    "flock_mAP_nms07",
-    "scattered_dup_rate",
-    "flock_dup_rate",
-    "timestamp",
-    "note",
 )
 
 
@@ -220,7 +204,6 @@ def _atomic_temp_file(
     *,
     mode: str = "w",
     encoding: str | None = "utf-8",
-    newline: str | None = None,
 ) -> Iterator:
     """Yield an open sibling temp file that atomically replaces ``path`` after closing.
 
@@ -228,7 +211,6 @@ def _atomic_temp_file(
         path: Final destination path replaced on clean context exit.
         mode: File open mode (e.g., ``"w"`` or ``"wb"``).
         encoding: Text encoding passed for non-binary modes.
-        newline: Newline handling passed for non-binary modes (e.g., ``""`` for CSV).
 
     Yields:
         Open writable temporary file stream.
@@ -244,7 +226,6 @@ def _atomic_temp_file(
     }
     if "b" not in mode:
         kwargs["encoding"] = encoding
-        kwargs["newline"] = newline
 
     tmp_path = None
     try:
@@ -381,53 +362,6 @@ def load_baseline_summaries(output_dir: Path | str, baseline_variant: str = "bas
     return load_all_summaries(output_dir).get(baseline_variant, [])
 
 
-def _build_result_row(summary: dict, *, note: str = "") -> dict:
-    """Format one summary dictionary as a CSV-ready row dictionary.
-
-    Args:
-        summary: Run summary dictionary produced by ``train_or_load``.
-        note: Optional free-form note appended to the row.
-
-    Returns:
-        Dictionary matching ``RESULT_FIELDS``.
-    """
-    mAP_no_nms = summary.get("mAP_no_nms", {})
-    mAP_nms_07 = summary.get("mAP_nms_07", {})
-    dup_rate = summary.get("duplicate_rate_at_03", {})
-    return {
-        "variant": summary["variant"],
-        "seed": str(int(summary["seed"])),
-        "epochs": str(int(summary["epochs"])),
-        "train_time_sec": f"{float(summary.get('train_time_sec', 0.0)):.2f}",
-        "scattered_mAP": f"{float(mAP_no_nms.get('scattered', 0.0)):.1f}",
-        "flock_mAP": f"{float(mAP_no_nms.get('flock', 0.0)):.1f}",
-        "scattered_mAP_nms07": f"{float(mAP_nms_07.get('scattered', 0.0)):.1f}",
-        "flock_mAP_nms07": f"{float(mAP_nms_07.get('flock', 0.0)):.1f}",
-        "scattered_dup_rate": f"{float(dup_rate.get('scattered', 0.0)):.4f}",
-        "flock_dup_rate": f"{float(dup_rate.get('flock', 0.0)):.4f}",
-        "timestamp": summary.get("timestamp", datetime.now(timezone.utc).isoformat()),
-        "note": note,
-    }
-
-
-def _read_csv_rows(results_path: Path) -> list:
-    """Read existing CSV rows from ``results_path`` if it exists and is non-empty."""
-    if not results_path.is_file() or results_path.stat().st_size == 0:
-        return []
-    with results_path.open("r", newline="", encoding="utf-8") as stream:
-        return list(csv.DictReader(stream))
-
-
-def _atomic_csv_save(results_path: Path, rows: list) -> None:
-    """Write ``rows`` atomically to ``results_path`` with ``RESULT_FIELDS`` header."""
-    # Rewrite via temp file + replace so an interrupted Drive write never truncates shared results.
-    with _atomic_temp_file(results_path, mode="w", encoding="utf-8", newline="") as stream:
-        writer = csv.DictWriter(stream, fieldnames=RESULT_FIELDS)
-        writer.writeheader()
-        for item in rows:
-            writer.writerow({field: item.get(field, "") for field in RESULT_FIELDS})
-
-
 def order_variants(variants: list | set | dict, baseline_key: str = "baseline") -> list:
     """Return variant names with ``baseline_key`` first (when present), then sorted alphabetically.
 
@@ -442,37 +376,6 @@ def order_variants(variants: list | set | dict, baseline_key: str = "baseline") 
     ordered = [baseline_key] if baseline_key in keys else []
     ordered.extend(k for k in sorted(keys) if k != baseline_key)
     return ordered
-
-
-def append_result(
-    output_dir: Path | str,
-    summary: dict,
-    *,
-    note: str = "",
-    deduplicate: bool = True,
-) -> Path:
-    """Append one summary row to shared ``results.csv`` via atomic temp-file replacement.
-
-    Args:
-        output_dir: Shared artifact directory.
-        summary: Run summary dictionary to append.
-        note: Optional annotation saved in the ``note`` column.
-        deduplicate: Skip writing if an identical run row is already present.
-
-    Returns:
-        Path to ``results.csv``.
-    """
-    results_path = Path(output_dir) / "results.csv"
-    row = _build_result_row(summary, note=note)
-    existing_rows = _read_csv_rows(results_path)
-
-    if deduplicate:
-        key_cols = ("variant", "seed", "epochs", "scattered_mAP", "flock_mAP", "note")
-        if any(all(existing.get(col, "") == row[col] for col in key_cols) for existing in existing_rows):
-            return results_path
-
-    _atomic_csv_save(results_path, [*existing_rows, row])
-    return results_path
 
 
 def _mean_std(values: list) -> tuple:

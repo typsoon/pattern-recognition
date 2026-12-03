@@ -89,9 +89,6 @@ def mAP_from_detections(detections: list, objects: list) -> float:
     return round(100 * float(np.mean([average_precision(detections, objects, c) for c in range(C)])), 1)
 
 
-_mAP_from_detections = mAP_from_detections
-
-
 @torch.no_grad()
 def duplicate_stats(
     detections: list,
@@ -159,62 +156,6 @@ def apply_nms_to_detections(detections: list, nms_iou: float = 0.7) -> list:
             }
         )
     return filtered
-
-
-@torch.no_grad()
-def evaluate_with_nms(
-    model: nn.Module,
-    detect: Callable = detect,
-    test_sets: dict | None = None,
-    nms_iou: float = 0.7,
-) -> dict:
-    """Compute diagnostic-only mAP with NMS applied (never replaces ``evaluate()``).
-
-    Args:
-        model: Trained detection model under evaluation.
-        detect: Detection callable matching the starter ``detect(model, images)`` signature.
-        test_sets: Optional mapping from split name to ``(images, objects)``. Loaded if omitted.
-        nms_iou: IoU suppression threshold passed to ``apply_nms_to_detections``.
-
-    Returns:
-        Mapping from split name to mAP@0.5 percentage after NMS.
-    """
-    if test_sets is None:
-        _, _, _, test_sets = load_datasets()
-    result = {}
-    for kind, (images, objects) in test_sets.items():
-        detections = apply_nms_to_detections(detect(model, images), nms_iou=nms_iou)
-        result[kind] = mAP_from_detections(detections, objects)
-    return result
-
-
-@torch.no_grad()
-def layer_mAP(
-    model: nn.Module,
-    detect: Callable = detect,
-    test_sets: dict | None = None,
-    n_layers: int = 3,
-) -> dict:
-    """Evaluate no-NMS mAP@0.5 across every decoder layer ``0 .. n_layers - 1``.
-
-    Args:
-        model: Trained detection model supporting ``detect(model, images, layer=...)``.
-        detect: Detection callable accepting an optional ``layer`` keyword argument.
-        test_sets: Optional mapping from split name to ``(images, objects)``. Loaded if omitted.
-        n_layers: Number of decoder layers to probe.
-
-    Returns:
-        Mapping from split name to lists of per-layer mAP@0.5 percentages.
-    """
-    if test_sets is None:
-        _, _, _, test_sets = load_datasets()
-    out = {}
-    for kind, (images, objects) in test_sets.items():
-        out[kind] = [
-            mAP_from_detections(detect(model, images, layer=layer_idx), objects)
-            for layer_idx in range(n_layers)
-        ]
-    return out
 
 
 @torch.no_grad()

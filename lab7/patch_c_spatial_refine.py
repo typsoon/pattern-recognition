@@ -11,9 +11,7 @@ Replaces unstructured object queries and independent per-layer box predictions w
    reference boxes and zero-initialized delta heads.
 4. Optional lossless stride-4 (`32x32` -> `16x16` via `PixelUnshuffle(2)`) skip fusion
    preserving sub-cell spatial cues for small `6-11 px` flock objects at 256 encoder tokens.
-5. An explicit empirical sweep utility (`SWEEP_GRID`, `run_hyperparameter_sweep`) for
-   hyperparameters not fixed by the DETR paper or starter notebook, plus post-run 2D
-   anchor dispersion and iterative-refinement diagnostics.
+5. Post-run 2D anchor dispersion and iterative-refinement diagnostics.
 """
 
 from __future__ import annotations
@@ -30,19 +28,18 @@ from torchvision.ops import box_iou
 
 from checkpointing import checkpoint_paths, load_checkpoint
 from common import C, SIZE, corners, load_datasets
-from evaluation import detect, evaluate_full_suite
+from evaluation import detect
 from experiment_utils import atomic_json_save
 from loss import detr_loss
 from network import conv, sine_encoding
 from plots import VARIANT_COLORS, save_and_show
 from runner import run_variant_experiment
-from training import train_detr
 
 VARIANT = "patch_c_spatial_refine"
 VARIANT_LABEL = "Patch C (2D Anchors + Refine)"
 
 # Hyperparameters justified by baseline (`network.py`, `training.py`), DETR paper (§3.2, §4),
-# and dataset geometry (`common.py`). Unspecified design choices are swept via `SWEEP_GRID`.
+# and dataset geometry (`common.py`).
 DEFAULT_CONFIG = {
     "d": 128,                   # Baseline hidden width (`network.py:TinyDETR`)
     "n_queries": 40,            # Baseline query count (`network.py:TinyDETR`)
@@ -50,19 +47,10 @@ DEFAULT_CONFIG = {
     "n_decoder": 3,             # Baseline decoder depth (`network.py:TinyDETR`)
     "heads": 8,                 # Baseline attention heads (`network.py:TinyDETR`, DETR §4.1)
     "dropout": 0.1,             # Default transformer dropout (DETR §4, `network.py`)
-    "init_box_size": 0.15,      # Midpoint of flock (0.05-0.09) & scattered (0.11-0.28); swept
-    "temperature": 10000.0,     # Sine frequency base matching `network.py:sine_encoding`; swept
-    "share_box_head": False,    # Per-layer coarse-to-fine delta heads vs. shared (DETR §3.2); swept
-    "use_stride4_fusion": True, # Stride-4 skip fusion into 16x16 tokens (Plan §3 C.4); swept
-}
-
-# Candidate grids for hyperparameters not specified by the DETR paper or starter notebook.
-SWEEP_GRID = {
-    "init_box_size": [0.08, 0.15, 0.25],
-    "temperature": [20.0, 100.0, 10000.0],
-    "share_box_head": [False, True],
-    "use_stride4_fusion": [False, True],
-    "lr": [3e-4, 5e-4, 1e-3],
+    "init_box_size": 0.15,      # Midpoint of flock (0.05-0.09) & scattered (0.11-0.28)
+    "temperature": 10000.0,     # Sine frequency base matching `network.py:sine_encoding`
+    "share_box_head": False,    # Per-layer coarse-to-fine delta heads vs. shared (DETR §3.2)
+    "use_stride4_fusion": True, # Stride-4 skip fusion into 16x16 tokens
 }
 
 
@@ -615,86 +603,6 @@ def run_spatial_anchor_diagnostics(
     save_and_show(fig, fig_path, show=show)
     print(f"Saved {VARIANT} anchor diagnostic figure: {fig_path}")
     return payload
-
-
-def _build_sweep_candidates(grid: dict) -> list:
-    """Expand ``grid`` into one-factor-at-a-time trial configurations around ``DEFAULT_CONFIG``."""
-    base_trial = {**DEFAULT_CONFIG, "lr": 5e-4}
-    trials = [{"name": "default", "config": dict(base_trial)}]
-    for key, values in grid.items():
-        for val in values:
-            if base_trial.get(key) == val:
-                continue
-            cfg = dict(base_trial)
-            cfg[key] = val
-            trials.append({"name": f"{key}={val}", "config": cfg})
-    return trials
-
-
-def run_hyperparameter_sweep(
-    output_dir: Path | str,
-    *,
-    grid: dict | None = None,
-    seed: int = 0,
-    epochs: int = 30,
-) -> list:
-    """Empirically sweep unspecified Patch C hyperparameters and log comparative results.
-
-    Runs one-factor-at-a-time ablations over ``SWEEP_GRID`` within the 30-epoch Part 2
-    budget, prints a sorted comparison table, and saves JSON results to ``output_dir``.
-
-    Args:
-        output_dir: Prepared artifact directory where the sweep report JSON is stored.
-        grid: Optional override mapping hyperparameter names to candidate value lists.
-        seed: Reproducibility seed shared across all sweep runs.
-        epochs: Training epochs per sweep trial (must be ``<= 30``).
-
-    Returns:
-        List of trial result dictionaries sorted by mean ``(scattered + flock)`` mAP.
-    """
-    output_dir = Path(output_dir)
-    train_images, _, train_targets, test_sets = load_datasets()
-    trials = _build_sweep_candidates(SWEEP_GRID if grid is None else grid)
-    results = []
-
-    for trial in trials:
-        cfg = trial["config"]
-        lr = float(cfg["lr"])
-        model_cfg = {k: v for k, v in cfg.items() if k != "lr"}
-        run = train_detr(
-            train_images=train_images,
-            train_targets=train_targets,
-            model_fn=lambda c=model_cfg: build_model(**c),
-            loss_fn=detr_loss,
-            epochs=epochs,
-            seed=seed,
-            lr=lr,
-            label=f"{VARIANT}[{trial['name']}]",
-        )
-        metrics = evaluate_full_suite(run["model"], detect=detect, test_sets=test_sets)
-        mean_map = round(0.5 * (metrics["mAP_no_nms"]["scattered"] + metrics["mAP_no_nms"]["flock"]), 2)
-        results.append(
-            {
-                "name": trial["name"],
-                "config": cfg,
-                "mean_mAP_no_nms": mean_map,
-                "train_time_sec": run["train_time_sec"],
-                **metrics,
-            }
-        )
-
-    results.sort(key=lambda r: r["mean_mAP_no_nms"], reverse=True)
-    print(f"\n[{VARIANT} hyperparameter sweep (seed={seed}, epochs={epochs})]")
-    for row in results:
-        print(
-            f"  {row['name']:<26} | mean={row['mean_mAP_no_nms']:5.2f} | "
-            f"sc={row['mAP_no_nms']['scattered']:5.1f} | fl={row['mAP_no_nms']['flock']:5.1f} | "
-            f"dup@0.3=(sc {row['duplicate_rate_at_03']['scattered']:.3f}, "
-            f"fl {row['duplicate_rate_at_03']['flock']:.3f}) | {row['train_time_sec']:.0f}s"
-        )
-
-    atomic_json_save(output_dir / f"{VARIANT}_sweep_seed{int(seed)}.json", results)
-    return results
 
 
 def main(argv: list | None = None) -> None:

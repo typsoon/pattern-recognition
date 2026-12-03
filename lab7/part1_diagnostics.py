@@ -4,8 +4,7 @@ Investigates why starter TinyDETR (without NMS) emits duplicate predictions:
 1. Query specialization & spatial overlap (`scattered` and `flock` test splits).
 2. Decoder layer-by-layer suppression (`detect(..., layer=k)`) + self/cross-attention probe.
 3. Hungarian assignment flip rate across epochs & `no_object_weight=0.1` gradient starvation.
-4. Scale-induced limits vs. fundamental DETR dynamics (+ optional 90-epoch run with
-   `allow_long_part1=True`).
+4. Scale-induced limits vs. fundamental DETR dynamics.
 
 Run directly via `%run part1_diagnostics.py` in Colab (or locally with
 `--no-drive-mount --output-dir <dir>`). Does not modify `results.csv` or top-level
@@ -28,7 +27,7 @@ import torch.nn as nn
 import torch.nn.functional as F
 from torchvision.ops import box_iou
 
-from checkpointing import checkpoint_paths, load_checkpoint, save_checkpoint, train_or_load
+from checkpointing import checkpoint_paths, load_checkpoint, train_or_load
 from common import C, SIZE, corners, load_datasets, make_set
 from evaluation import (
     apply_nms_to_detections,
@@ -52,7 +51,6 @@ from training import train_detr
 DEFAULT_MIN_SCORE = 0.3
 DEFAULT_IOU_THRESHOLD = 0.5
 DEFAULT_PROBE_SIZE = 64
-DEFAULT_LONG_EPOCHS = 90
 STRIDE_PX = 8.0
 
 SIZE_BINS = (
@@ -622,10 +620,7 @@ def analyze_gradient_starvation(
 
 def _eval_checkpoints_for_epochs(epochs: int) -> set:
     """Return epoch indices at which full test evaluation is run during trajectory logging."""
-    if epochs <= 30:
-        points = {1, 5, 10, 15, 20, 25, 30, epochs}
-    else:
-        points = {1, 5, 10, 20, 30, 45, 60, 75, 90, epochs}
+    points = {1, 5, 10, 15, 20, 25, 30, epochs}
     return {ep for ep in points if 1 <= ep <= epochs}
 
 
@@ -700,7 +695,6 @@ def run_or_load_flip_trajectory(
     force_retrain: bool,
     cache_name: str,
     run_label: str,
-    save_long_ckpt: bool = False,
 ) -> list | None:
     """Train or load a cached epoch-by-epoch Hungarian flip-rate and mAP trajectory.
 
@@ -724,20 +718,9 @@ def run_or_load_flip_trajectory(
         on_epoch_end=hook,
         epochs=epochs,
         seed=seed,
-        allow_long_part1=(epochs > 30),
         label=run_label,
     )
     atomic_json_save(cache_path, run["history"])
-    if save_long_ckpt:
-        ckpt_path = output_dir / "checkpoints" / f"part1_long{epochs}_seed{seed}.pt"
-        save_checkpoint(
-            ckpt_path,
-            run["model"],
-            variant=f"part1_long{epochs}",
-            seed=seed,
-            config={"d": 128, "n_queries": 40, "n_encoder": 3, "n_decoder": 3, "epochs": epochs},
-            extra={"epochs": epochs, "train_time_sec": run["train_time_sec"]},
-        )
     return run["history"]
 
 
@@ -1135,11 +1118,10 @@ def _plot_matching_and_starvation(starvation_diag: dict, flip_traj: list | None,
 
 def _plot_scale_vs_fundamental(
     scale_diag: dict,
-    long_traj: list | None,
     base_30_summary: dict | None,
     save_path: Path,
 ) -> None:
-    """Plot object-size recall/duplicate split, stride-8 spacing effects, and 30 vs 90 epochs."""
+    """Plot object-size recall/duplicate split, stride-8 spacing effects, and density probe."""
     fig, axes = plt.subplots(1, 3, figsize=(16.2, 5.2))
     _plot_recall_dup_bars(
         axes[0],
@@ -1155,29 +1137,19 @@ def _plot_scale_vs_fundamental(
         title="Effect of Stride-8 Neighbor Spacing",
     )
 
-    eval_long = [r for r in (long_traj or []) if "scattered_mAP" in r]
-    if eval_long:
-        _plot_trajectory_metrics_panel(
-            axes[2],
-            eval_long,
-            title="90-Epoch Convergence Check",
-            xlabel="Epoch (allow_long_part1=True)",
-            show_budget_line=True,
-        )
-    else:
-        subtitle = "Scene Density Probe (make_scene)"
-        if base_30_summary:
-            subtitle = f"Scene Density Probe (30ep base sc={base_30_summary['mAP_no_nms']['scattered']:.1f})"
-        _plot_recall_dup_bars(
-            axes[2],
-            scale_diag["density_probe"],
-            dup_key="duplicate_rate",
-            title=subtitle,
-        )
+    subtitle = "Scene Density Probe (make_scene)"
+    if base_30_summary:
+        subtitle = f"Scene Density Probe (30ep base sc={base_30_summary['mAP_no_nms']['scattered']:.1f})"
+    _plot_recall_dup_bars(
+        axes[2],
+        scale_diag["density_probe"],
+        dup_key="duplicate_rate",
+        title=subtitle,
+    )
 
     _finalize_figure(
         fig,
-        [axes[0], axes[2]],
+        [axes[0]],
         title="Part 1 — Diagnostic 4: Scale-Induced Limits vs. Fundamental Dynamics",
         save_path=save_path,
         ncol=4,
@@ -1237,12 +1209,6 @@ def _print_part1_report(report: dict) -> None:
         "[4] Scale vs fundamental: "
         + " | ".join(f"{r['bin'].replace(chr(10), ' ')}: recall={r['recall']*100:.1f}%, dup_hit={r['dup_hit_rate']*100:.1f}%" for r in sc_bins)
     )
-    if report.get("long_run_summary"):
-        lr = report["long_run_summary"]
-        print(
-            f"    Long run ({lr['epochs']} ep): scattered={lr['scattered_mAP']:.1f} (NMS {lr['scattered_mAP_nms07']:.1f}, dup {lr['scattered_dup_rate']:.3f}), "
-            f"flock={lr['flock_mAP']:.1f} (NMS {lr['flock_mAP_nms07']:.1f})"
-        )
     print("=" * 72 + "\n")
 
 
@@ -1261,25 +1227,6 @@ def _summarize_flip_trajectory(history: list | None) -> dict | None:
         "mid_epoch": int(mid["epoch"]),
         "mid_flip_rate": mid["flip_rate_all"],
         "final_flip_rate": last["flip_rate_all"],
-    }
-
-
-def _summarize_long_run(history: list | None) -> dict | None:
-    """Extract final-epoch mAP and duplicate rates from an optional 90-epoch trajectory."""
-    if not history:
-        return None
-    eval_rows = [row for row in history if "scattered_mAP" in row]
-    if not eval_rows:
-        return None
-    last = eval_rows[-1]
-    return {
-        "epochs": int(last["epoch"]),
-        "scattered_mAP": last["scattered_mAP"],
-        "scattered_mAP_nms07": last["scattered_mAP_nms07"],
-        "scattered_dup_rate": last["scattered_dup_rate"],
-        "flock_mAP": last["flock_mAP"],
-        "flock_mAP_nms07": last["flock_mAP_nms07"],
-        "flock_dup_rate": last["flock_dup_rate"],
     }
 
 
@@ -1331,26 +1278,6 @@ def run_diagnostics(output_dir: Path, args: argparse.Namespace) -> None:
 
     scale_diag = analyze_scale_vs_fundamental(model, test_sets, min_score=min_score)
 
-    long_epochs = int(args.long_epochs)
-    long_cache = f"part1_long{long_epochs}_seed{seed}_history.json"
-    long_cache_path = output_dir / "checkpoints" / long_cache
-    long_traj = None
-    if args.run_long_90 or (not args.force_retrain and long_cache_path.is_file()):
-        long_traj = run_or_load_flip_trajectory(
-            output_dir,
-            train_images=train_images,
-            train_targets=train_targets,
-            test_sets=test_sets,
-            probe_size=probe_size,
-            epochs=long_epochs,
-            seed=seed,
-            min_score=min_score,
-            force_retrain=bool(args.force_retrain) and bool(args.run_long_90),
-            cache_name=long_cache,
-            run_label=f"part1_long{long_epochs}",
-            save_long_ckpt=True,
-        )
-
     report = {
         "seed": seed,
         "min_score": min_score,
@@ -1362,7 +1289,6 @@ def run_diagnostics(output_dir: Path, args: argparse.Namespace) -> None:
         "flip_trajectory": flip_traj,
         "flip_trajectory_summary": _summarize_flip_trajectory(flip_traj),
         "scale_vs_fundamental": scale_diag,
-        "long_run_summary": _summarize_long_run(long_traj),
     }
     report_path = output_dir / "part1_diagnostics.json"
     atomic_json_save(report_path, report)
@@ -1378,7 +1304,7 @@ def run_diagnostics(output_dir: Path, args: argparse.Namespace) -> None:
     _plot_query_specialization(query_diag, fig_paths[0])
     _plot_layer_suppression(layer_diag, fig_paths[1])
     _plot_matching_and_starvation(starvation_diag, flip_traj, fig_paths[2])
-    _plot_scale_vs_fundamental(scale_diag, long_traj, base_summary, fig_paths[3])
+    _plot_scale_vs_fundamental(scale_diag, base_summary, fig_paths[3])
     print("Saved Part 1 report:", report_path)
     print("Saved Part 1 figures:", [str(p) for p in fig_paths])
 
@@ -1394,8 +1320,6 @@ def main(argv: list | None = None) -> None:
     parser.add_argument("--min-score", type=float, default=DEFAULT_MIN_SCORE, help="Score cutoff for duplicate probes.")
     parser.add_argument("--probe-size", type=int, default=DEFAULT_PROBE_SIZE, help="Fixed batch size for flip/gradient probes.")
     parser.add_argument("--skip-flip-train", action="store_true", help="Skip 30-epoch flip-rate training if not cached.")
-    parser.add_argument("--run-long-90", action="store_true", help="Run optional 90-epoch check with allow_long_part1=True.")
-    parser.add_argument("--long-epochs", type=int, default=DEFAULT_LONG_EPOCHS, help="Epoch count for optional convergence check.")
     args = parser.parse_args(argv)
 
     output_dir = prepare_output_dir(args.output_dir, mount_drive=not args.no_drive_mount)
