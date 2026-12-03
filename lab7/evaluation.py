@@ -76,7 +76,7 @@ def evaluate(model, detect=detect, test_sets=None):
     return result
 
 
-def _mAP_from_detections(detections: list, objects: list) -> float:
+def mAP_from_detections(detections: list, objects: list) -> float:
     """Compute mean AP@0.5 percentage across all classes from precomputed detections.
 
     Args:
@@ -87,6 +87,9 @@ def _mAP_from_detections(detections: list, objects: list) -> float:
         Mean average precision percentage rounded to one decimal place.
     """
     return round(100 * float(np.mean([average_precision(detections, objects, c) for c in range(C)])), 1)
+
+
+_mAP_from_detections = mAP_from_detections
 
 
 @torch.no_grad()
@@ -181,7 +184,7 @@ def evaluate_with_nms(
     result = {}
     for kind, (images, objects) in test_sets.items():
         detections = apply_nms_to_detections(detect(model, images), nms_iou=nms_iou)
-        result[kind] = _mAP_from_detections(detections, objects)
+        result[kind] = mAP_from_detections(detections, objects)
     return result
 
 
@@ -208,7 +211,7 @@ def layer_mAP(
     out = {}
     for kind, (images, objects) in test_sets.items():
         out[kind] = [
-            _mAP_from_detections(detect(model, images, layer=layer_idx), objects)
+            mAP_from_detections(detect(model, images, layer=layer_idx), objects)
             for layer_idx in range(n_layers)
         ]
     return out
@@ -241,12 +244,12 @@ def _evaluate_split(
     """
     # Reuse final-layer predictions for no-NMS mAP, NMS@0.7 diagnostic, dup stats, and last layer mAP.
     last_dets = detect_fn(model, images)
-    map_no_nms = _mAP_from_detections(last_dets, objects)
-    map_nms = _mAP_from_detections(apply_nms_to_detections(last_dets, nms_iou=nms_iou), objects)
+    map_no_nms = mAP_from_detections(last_dets, objects)
+    map_nms = mAP_from_detections(apply_nms_to_detections(last_dets, nms_iou=nms_iou), objects)
     dup_stats = duplicate_stats(last_dets, objects, min_score=min_score_dup)
 
     per_layer = [
-        _mAP_from_detections(detect_fn(model, images, layer=layer_idx), objects)
+        mAP_from_detections(detect_fn(model, images, layer=layer_idx), objects)
         for layer_idx in range(max(n_layers - 1, 0))
     ]
     per_layer.append(map_no_nms)

@@ -126,7 +126,8 @@ def classify_detections(
         iou_threshold: IoU cutoff required to associate a prediction with a ground-truth box.
 
     Returns:
-        Dictionary with filtered/sorted tensors, ``status`` tags, and category counts.
+        Dictionary with filtered/sorted tensors, ``status`` tags, ``source_indices``,
+        ``matched_gt_indices``, ``matched_ious``, and category counts.
     """
     true_boxes = obj[0].detach().cpu().float()
     true_labels = obj[1].detach().cpu().long()
@@ -135,12 +136,16 @@ def classify_detections(
     labels = det["labels"].detach().cpu().long()
 
     keep = scores >= min_score
+    source_indices = keep.nonzero(as_tuple=False).flatten()
     boxes, scores, labels = boxes[keep], scores[keep], labels[keep]
     order = torch.argsort(scores, descending=True)
+    source_indices = source_indices[order]
     boxes, scores, labels = boxes[order], scores[order], labels[order]
 
     matched = torch.zeros(len(true_boxes), dtype=torch.bool)
     status = []
+    matched_gt_indices = []
+    matched_ious = []
     n_primary = 0
     n_duplicates = 0
     n_false_positives = 0
@@ -150,17 +155,24 @@ def classify_detections(
         same_class = (true_labels == lbl).nonzero(as_tuple=False).flatten()
         if len(same_class) == 0:
             status.append("false_positive")
+            matched_gt_indices.append(-1)
+            matched_ious.append(0.0)
             n_false_positives += 1
             continue
 
         ious = box_iou(boxes[k : k + 1], true_boxes[same_class])[0]
         best_iou, local_idx = ious.max(0)
-        if float(best_iou) < iou_threshold:
+        iou_val = float(best_iou)
+        if iou_val < iou_threshold:
             status.append("false_positive")
+            matched_gt_indices.append(-1)
+            matched_ious.append(iou_val)
             n_false_positives += 1
             continue
 
         true_idx = int(same_class[local_idx])
+        matched_gt_indices.append(true_idx)
+        matched_ious.append(iou_val)
         if not matched[true_idx]:
             matched[true_idx] = True
             status.append("primary")
@@ -173,7 +185,10 @@ def classify_detections(
         "boxes": boxes,
         "scores": scores,
         "labels": labels,
+        "source_indices": source_indices,
         "status": status,
+        "matched_gt_indices": matched_gt_indices,
+        "matched_ious": matched_ious,
         "n_objects": len(true_boxes),
         "n_kept": len(scores),
         "n_primary": n_primary,
