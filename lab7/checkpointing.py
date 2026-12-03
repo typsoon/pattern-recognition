@@ -101,6 +101,21 @@ def load_checkpoint(
     return model, meta
 
 
+def load_eval_model(
+    output_dir: Path | str,
+    variant: str,
+    seed: int,
+    model_fn: Callable,
+) -> nn.Module | None:
+    """Load checkpoint weights in eval mode, returning ``None`` if the checkpoint is missing."""
+    ckpt_path = checkpoint_paths(output_dir, variant, seed)["ckpt"]
+    if not ckpt_path.is_file():
+        return None
+    model, _ = load_checkpoint(ckpt_path, model_fn)
+    model.eval()
+    return model
+
+
 def load_history(output_dir: Path | str, variant: str, seed: int) -> list | None:
     """Load saved per-epoch history JSON if present.
 
@@ -181,53 +196,6 @@ def _build_summary(
     return summary
 
 
-def _load_cached_run(
-    output_dir: Path | str,
-    paths: dict,
-    *,
-    variant: str,
-    seed: int,
-    model_fn: Callable,
-    eval_fn: Callable | None,
-    config: dict | None,
-) -> tuple:
-    """Restore a completed run from cached checkpoint/history files and backfill summary if needed.
-
-    Args:
-        output_dir: Shared artifact directory.
-        paths: Path mapping returned by ``checkpoint_paths``.
-        variant: Variant identifier.
-        seed: Random seed integer.
-        model_fn: Zero-argument callable constructing the model architecture.
-        eval_fn: Optional evaluation suite callable used if the summary JSON is missing.
-        config: Hyperparameter config recorded if regenerating a missing summary.
-
-    Returns:
-        Tuple ``(model, history, summary)``.
-    """
-    logging.info("Loading cached %s (seed=%s) from %s", variant, seed, paths["ckpt"])
-    model, meta = load_checkpoint(paths["ckpt"], model_fn)
-    history = json.loads(paths["history"].read_text(encoding="utf-8"))
-    summary = load_summary(output_dir, variant, seed)
-
-    # Only re-run evaluation on cached weights when the JSON summary was missing or interrupted.
-    if summary is None:
-        default_time = history[-1].get("elapsed_sec", 0.0) if history else 0.0
-        summary = _build_summary(
-            variant=variant,
-            seed=seed,
-            epochs=int(meta.get("epochs", len(history))),
-            train_time_sec=float(meta.get("train_time_sec", default_time)),
-            config=config or meta.get("config", {}),
-            timestamp=meta.get("timestamp", datetime.now(timezone.utc).isoformat()),
-            model=model,
-            eval_fn=eval_fn,
-        )
-        save_summary(output_dir, summary)
-
-    return model, history, summary
-
-
 def train_or_load(
     output_dir: Path | str,
     *,
@@ -240,52 +208,38 @@ def train_or_load(
     force_retrain: bool = False,
     note: str = "",
 ) -> tuple:
-    """Return ``(model, history, summary)`` from Drive cache or by running ``train_fn()``.
-
-    Ensures weights, per-epoch history, and the standard JSON summary are saved atomically
-    after training so Colab disconnects never lose finished work.
-
-    Args:
-        output_dir: Shared artifact directory.
-        variant: Variant identifier.
-        seed: Random seed integer.
-        model_fn: Zero-argument callable returning an initialized model.
-        train_fn: Zero-argument callable returning ``train_detr``'s result dictionary.
-        eval_fn: Evaluation callable returning the standard summary metrics dictionary.
-        config: Hyperparameter metadata saved in checkpoint and summary files.
-        force_retrain: Ignore existing checkpoint/history files and train from scratch.
-        note: Deprecated compatibility parameter kept for existing callers.
-
-    Returns:
-        Tuple ``(model, history, summary)``.
-    """
+    """Return ``(model, history, summary)`` from Drive cache or by running ``train_fn()``."""
     del note
     paths = checkpoint_paths(output_dir, variant, seed)
-    has_cache = paths["ckpt"].is_file() and paths["history"].is_file()
-    if not force_retrain and has_cache:
-        return _load_cached_run(
-            output_dir,
-            paths,
-            variant=variant,
-            seed=seed,
-            model_fn=model_fn,
-            eval_fn=eval_fn,
-            config=config,
-        )
+    if not force_retrain and paths["ckpt"].is_file() and paths["history"].is_file():
+        logging.info("Loading cached %s (seed=%s) from %s", variant, seed, paths["ckpt"])
+        model, meta = load_checkpoint(paths["ckpt"], model_fn)
+        history = json.loads(paths["history"].read_text(encoding="utf-8"))
+        summary = load_summary(output_dir, variant, seed)
+        if summary is None:
+            default_time = history[-1].get("elapsed_sec", 0.0) if history else 0.0
+            summary = _build_summary(
+                variant=variant,
+                seed=seed,
+                epochs=int(meta.get("epochs", len(history))),
+                train_time_sec=float(meta.get("train_time_sec", default_time)),
+                config=config or meta.get("config", {}),
+                timestamp=meta.get("timestamp", datetime.now(timezone.utc).isoformat()),
+                model=model,
+                eval_fn=eval_fn,
+            )
+            save_summary(output_dir, summary)
+        return model, history, summary
 
     run = train_fn()
-    model = run["model"]
-    history = run["history"]
+    model, history = run["model"], run["history"]
     save_checkpoint(
         paths["ckpt"],
         model,
         variant=variant,
         seed=seed,
         config=config,
-        extra={
-            "epochs": int(run["epochs"]),
-            "train_time_sec": float(run["train_time_sec"]),
-        },
+        extra={"epochs": int(run["epochs"]), "train_time_sec": float(run["train_time_sec"])},
     )
     atomic_json_save(paths["history"], history)
 

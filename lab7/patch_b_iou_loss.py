@@ -29,12 +29,12 @@ import torch.nn as nn
 import torch.nn.functional as F
 from torchvision.ops import batched_nms, box_iou, generalized_box_iou
 
-from checkpointing import checkpoint_paths, load_checkpoint
+from checkpointing import load_eval_model
 from common import C, SIZE, corners, device, load_datasets
-from evaluation import detect as baseline_detect
+from evaluation import batched_forward, detect as baseline_detect, summarize_detections
 from experiment_utils import atomic_json_save
 from network import TinyDETR
-from plots import VARIANT_COLORS, classify_detections, label_bars, save_and_show
+from plots import VARIANT_COLORS, finalize_figure, plot_grouped_bars
 from runner import run_variant_experiment
 
 VARIANT = "patch_b_iou_loss"
@@ -200,69 +200,6 @@ def _vfl_classification_loss(
     return (bce * focal_weight).sum() / max(num_boxes, 1)
 
 
-def _layer_iou_aware_loss(
-    logits: torch.Tensor,
-    boxes: torch.Tensor,
-    targets: list,
-    labels: torch.Tensor,
-    true_boxes: torch.Tensor,
-    *,
-    alpha: float,
-    gamma: float,
-    w_cls: float,
-    w_l1: float,
-    w_giou: float,
-    match_w_cls: float,
-    match_alpha: float,
-    match_gamma: float,
-) -> tuple:
-    """Evaluate total loss, VFL classification term, and mean matched IoU for one decoder layer."""
-    logits_fp32, boxes_fp32 = logits.float(), boxes.float()
-    image_idx, query_idx, obj_idx = iou_aware_match(
-        logits_fp32,
-        boxes_fp32,
-        targets,
-        w_class=match_w_cls,
-        w_l1=w_l1,
-        w_giou=w_giou,
-        alpha=match_alpha,
-        gamma=match_gamma,
-    )
-    num_boxes = max(len(labels), 1)
-
-    if len(image_idx) > 0:
-        matched_boxes = boxes_fp32[image_idx, query_idx]
-        true_matched = true_boxes[obj_idx]
-        matched_labels = labels[obj_idx]
-        pred_xyxy = corners(matched_boxes)
-        true_xyxy = corners(true_matched)
-
-        # Detach IoU targets so classification learns box quality rather than shrinking boxes trivially.
-        matched_ious = box_iou(pred_xyxy, true_xyxy).diag().detach().nan_to_num(0.0).clamp(0.0, 1.0)
-        l1_loss = (matched_boxes - true_matched).abs().sum() / num_boxes
-        giou_loss = (1.0 - generalized_box_iou(pred_xyxy, true_xyxy).diag()).sum() / num_boxes
-        mean_iou = float(matched_ious.mean().item())
-    else:
-        matched_labels = labels[:0]
-        matched_ious = boxes_fp32.new_zeros(0)
-        l1_loss = boxes_fp32.sum() * 0.0
-        giou_loss = boxes_fp32.sum() * 0.0
-        mean_iou = 0.0
-
-    cls_loss = _vfl_classification_loss(
-        logits_fp32,
-        image_idx,
-        query_idx,
-        matched_labels,
-        matched_ious,
-        alpha=alpha,
-        gamma=gamma,
-        num_boxes=num_boxes,
-    )
-    total_layer_loss = w_cls * cls_loss + w_l1 * l1_loss + w_giou * giou_loss
-    return total_layer_loss, float(cls_loss.item()), mean_iou
-
-
 def iou_aware_loss(
     model_out: list,
     targets: list,
@@ -276,49 +213,48 @@ def iou_aware_loss(
     match_alpha: float = DEFAULT_CONFIG["match_alpha"],
     match_gamma: float = DEFAULT_CONFIG["match_gamma"],
 ) -> tuple:
-    """Compute total multi-layer IoU-aware Varifocal + L1 + GIoU loss and log extra metrics.
-
-    Args:
-        model_out: List of ``(logits, boxes)`` tuples returned across decoder layers.
-        targets: Batch list of ``(labels, boxes)`` target tuples.
-        alpha: Negative focal balance factor for VFL.
-        gamma: Focusing exponent for VFL negative weighting.
-        w_cls: Weight on VFL classification loss.
-        w_l1: Weight on L1 bounding-box regression loss.
-        w_giou: Weight on GIoU bounding-box loss.
-        match_w_cls: Classification weight inside Hungarian matching.
-        match_alpha: Matching focal balance factor.
-        match_gamma: Matching focal modulating exponent.
-
-    Returns:
-        Tuple ``(total_loss, {"cls_loss": total_cls, "mean_iou": last_mean_iou})``.
-    """
+    """Compute total multi-layer IoU-aware Varifocal + L1 + GIoU loss and log extra metrics."""
     labels = torch.cat([t[0] for t in targets])
     true_boxes = torch.cat([t[1] for t in targets])
+    num_boxes = max(len(labels), 1)
 
     total_loss = model_out[0][0].float().sum() * 0.0
     total_cls = 0.0
     last_mean_iou = 0.0
 
     for logits, boxes in model_out:
-        layer_loss, layer_cls, layer_iou = _layer_iou_aware_loss(
-            logits,
-            boxes,
+        logits_fp32, boxes_fp32 = logits.float(), boxes.float()
+        image_idx, query_idx, obj_idx = iou_aware_match(
+            logits_fp32,
+            boxes_fp32,
             targets,
-            labels,
-            true_boxes,
-            alpha=alpha,
-            gamma=gamma,
-            w_cls=w_cls,
+            w_class=match_w_cls,
             w_l1=w_l1,
             w_giou=w_giou,
-            match_w_cls=match_w_cls,
-            match_alpha=match_alpha,
-            match_gamma=match_gamma,
+            alpha=match_alpha,
+            gamma=match_gamma,
         )
-        total_loss = total_loss + layer_loss
-        total_cls += layer_cls
-        last_mean_iou = layer_iou
+        if len(image_idx) > 0:
+            matched_boxes = boxes_fp32[image_idx, query_idx]
+            true_matched = true_boxes[obj_idx]
+            matched_labels = labels[obj_idx]
+            pred_xyxy, true_xyxy = corners(matched_boxes), corners(true_matched)
+            matched_ious = box_iou(pred_xyxy, true_xyxy).diag().detach().nan_to_num(0.0).clamp(0.0, 1.0)
+            l1_loss = (matched_boxes - true_matched).abs().sum() / num_boxes
+            giou_loss = (1.0 - generalized_box_iou(pred_xyxy, true_xyxy).diag()).sum() / num_boxes
+            last_mean_iou = float(matched_ious.mean().item())
+        else:
+            matched_labels = labels[:0]
+            matched_ious = boxes_fp32.new_zeros(0)
+            l1_loss = giou_loss = boxes_fp32.sum() * 0.0
+            last_mean_iou = 0.0
+
+        cls_loss = _vfl_classification_loss(
+            logits_fp32, image_idx, query_idx, matched_labels, matched_ious,
+            alpha=alpha, gamma=gamma, num_boxes=num_boxes,
+        )
+        total_loss = total_loss + w_cls * cls_loss + w_l1 * l1_loss + w_giou * giou_loss
+        total_cls += float(cls_loss.item())
 
     return total_loss, {"cls_loss": total_cls, "mean_iou": last_mean_iou}
 
@@ -331,24 +267,9 @@ def custom_detect(
     nms_iou: float | None = None,
     min_score: float = 0.01,
 ) -> list:
-    """Convert ``model`` sigmoid logits into per-query detections matching starter schema.
-
-    Args:
-        model: Trained Patch B model returning ``list[(logits, boxes)]``.
-        images: Image batch tensor ``(N, 3, H, W)``.
-        layer: Decoder layer index to decode (``-1`` for final layer).
-        nms_iou: Optional NMS threshold used only by diagnostic checks (must stay ``None`` in eval).
-        min_score: Minimum confidence threshold for kept predictions.
-
-    Returns:
-        List with one CPU dict per image (``boxes`` pixel xyxy, ``scores``, ``labels``).
-    """
-    model.eval()
+    """Convert ``model`` sigmoid logits into per-query detections matching starter schema."""
     results = []
-    for start in range(0, len(images), 256):
-        with torch.autocast("cuda", dtype=torch.float16):
-            logits, boxes = model(images[start : start + 256])[layer]
-        # Score each query independently via sigmoid over C classes (at most one detection per query).
+    for logits, boxes in batched_forward(model, images, layer=layer):
         scores, labels = logits.float().sigmoid().max(-1)
         boxes = corners(boxes.float()) * SIZE
         for b, s, l in zip(boxes, scores, labels):
@@ -410,41 +331,20 @@ def _collect_calibration_records(
     dup_score: float = 0.3,
     iou_threshold: float = 0.5,
 ) -> dict:
-    """Measure score-vs-IoU calibration correlation and Primary/Duplicate score separation.
-
-    Args:
-        detections: Per-image detection dictionaries for one test split.
-        objects: Per-image ground-truth ``(boxes, labels)`` tuples.
-        min_score: Minimum confidence for including a detection in calibration correlation.
-        dup_score: Confidence threshold used for Primary vs. Duplicate box classification.
-        iou_threshold: IoU threshold distinguishing Primary/Duplicate hits from false positives.
-
-    Returns:
-        Dictionary of summary stats plus raw NumPy arrays for scatter/bar plotting.
-    """
+    """Measure score-vs-IoU calibration correlation and Primary/Duplicate score separation."""
     all_scores, all_ious = [], []
-    primary_scores, duplicate_scores, fp_scores = [], [], []
-
     for det, obj in zip(detections, objects):
         img_scores, img_ious = _best_gt_ious(det, obj, min_score=min_score)
         if len(img_scores) > 0:
             all_scores.append(img_scores)
             all_ious.append(img_ious)
 
-        info = classify_detections(det, obj, min_score=dup_score, iou_threshold=iou_threshold)
-        for tag, score in zip(info["status"], info["scores"].tolist()):
-            if tag == "primary":
-                primary_scores.append(score)
-            elif tag == "duplicate":
-                duplicate_scores.append(score)
-            else:
-                fp_scores.append(score)
-
+    summary = summarize_detections(detections, objects, min_score=dup_score, iou_threshold=iou_threshold)
     score_arr = np.concatenate(all_scores) if all_scores else np.zeros(0, dtype=float)
     iou_arr = np.concatenate(all_ious) if all_ious else np.zeros(0, dtype=float)
-    p_mean, p_std, p_n = _score_distribution_stats(primary_scores)
-    d_mean, d_std, d_n = _score_distribution_stats(duplicate_scores)
-    fp_mean, fp_std, fp_n = _score_distribution_stats(fp_scores)
+    p_mean, p_std, p_n = _score_distribution_stats(summary["primary_scores"])
+    d_mean, d_std, d_n = _score_distribution_stats(summary["dup_scores"])
+    fp_mean, fp_std, fp_n = _score_distribution_stats(summary["fp_scores"])
 
     return {
         "pearson_r": round(_pearson_r(score_arr, iou_arr), 4),
@@ -501,70 +401,11 @@ def _plot_calibration_panel(
     ax.grid(True, alpha=0.25)
 
 
-def _plot_score_gap_panel(
-    ax: plt.Axes,
-    patch_rec: dict,
-    base_rec: dict | None,
-    *,
-    title: str,
-) -> None:
-    """Plot Primary vs. Duplicate mean confidence scores at threshold 0.3 on ``ax``."""
-    x = np.arange(2)
-    width = 0.34 if base_rec is not None else 0.45
-    v_means = [patch_rec["primary_mean_score"], patch_rec["duplicate_mean_score"]]
-    v_stds = [patch_rec["primary_std_score"], patch_rec["duplicate_std_score"]]
-    v_pos = x + width / 2 if base_rec is not None else x
-
-    if base_rec is not None:
-        b_means = [base_rec["primary_mean_score"], base_rec["duplicate_mean_score"]]
-        b_stds = [base_rec["primary_std_score"], base_rec["duplicate_std_score"]]
-        bars_b = ax.bar(
-            x - width / 2, b_means, width, yerr=b_stds, capsize=4,
-            color=VARIANT_COLORS["baseline"], alpha=0.85,
-        )
-        label_bars(
-            ax, bars_b, [m + s for m, s in zip(b_means, b_stds)], b_means,
-            fmt="{:.2f}", offset=0.02, fontsize=8.5,
-        )
-
-    bars_v = ax.bar(
-        v_pos, v_means, width, yerr=v_stds, capsize=4,
-        color=VARIANT_COLORS[VARIANT], alpha=0.9,
-    )
-    label_bars(
-        ax, bars_v, [m + s for m, s in zip(v_means, v_stds)], v_means,
-        fmt="{:.2f}", offset=0.02, fontsize=8.5, bold=True,
-    )
-
-    ax.set_xticks(x, ["Primary Match", "Duplicate Box"])
-    ax.set_ylim(0.0, 1.15)
-    ax.set_ylabel("Mean Score ± SD (score >= 0.3)")
-    ax.set_title(title, fontweight="bold")
-    ax.grid(axis="y", alpha=0.25)
-
-
 def _strip_arrays(records: dict) -> dict:
     """Drop raw NumPy plotting arrays before serializing calibration summary stats to JSON."""
     return {
         split: {k: v for k, v in rec.items() if k != "_arrays"}
         for split, rec in records.items()
-    }
-
-
-def _evaluate_variant_calibration(
-    ckpt_path: Path,
-    model_fn: Callable,
-    detect_fn: Callable,
-    test_sets: dict,
-) -> dict | None:
-    """Load a checkpoint if present and return calibration records across test splits."""
-    if not ckpt_path.is_file():
-        return None
-    model, _ = load_checkpoint(ckpt_path, model_fn)
-    model.eval()
-    return {
-        split: _collect_calibration_records(detect_fn(model, images), objects)
-        for split, (images, objects) in test_sets.items()
     }
 
 
@@ -575,31 +416,28 @@ def run_iou_calibration_diagnostics(
     test_sets: dict | None = None,
     show: bool = True,
 ) -> dict:
-    """Measure score-vs-IoU calibration correlation and Primary/Duplicate score gap.
-
-    Saves JSON diagnostics to ``{output_dir}/{VARIANT}_calibration_seed{seed}.json`` and
-    saves/displays ``{output_dir}/figures/{VARIANT}_calibration_diagnostics.png``.
-
-    Args:
-        output_dir: Prepared artifact root directory.
-        seed: Checkpoint seed to inspect (default ``0``).
-        test_sets: Optional preloaded ``{split: (images, objects)}`` dictionary.
-        show: Whether to call ``plt.show()``.
-
-    Returns:
-        JSON-serializable dictionary with per-split calibration stats for Patch B (and Baseline).
-    """
+    """Measure score-vs-IoU calibration correlation and Primary/Duplicate score gap."""
     output_dir = Path(output_dir)
     if test_sets is None:
         _, _, _, test_sets = load_datasets()
 
-    patch_ckpt = checkpoint_paths(output_dir, VARIANT, seed)["ckpt"]
-    patch_records = _evaluate_variant_calibration(patch_ckpt, build_model, custom_detect, test_sets)
-    if patch_records is None:
-        raise FileNotFoundError(f"Missing Patch B checkpoint for calibration diagnostics: {patch_ckpt}")
+    patch_model = load_eval_model(output_dir, VARIANT, seed, build_model)
+    if patch_model is None:
+        raise FileNotFoundError(f"Missing Patch B checkpoint for seed={seed} under {output_dir}")
+    patch_records = {
+        split: _collect_calibration_records(custom_detect(patch_model, imgs), objs)
+        for split, (imgs, objs) in test_sets.items()
+    }
 
-    base_ckpt = checkpoint_paths(output_dir, "baseline", seed)["ckpt"]
-    base_records = _evaluate_variant_calibration(base_ckpt, TinyDETR, baseline_detect, test_sets)
+    base_model = load_eval_model(output_dir, "baseline", seed, TinyDETR)
+    base_records = (
+        {
+            split: _collect_calibration_records(baseline_detect(base_model, imgs), objs)
+            for split, (imgs, objs) in test_sets.items()
+        }
+        if base_model is not None
+        else None
+    )
 
     print(f"\n[{VARIANT} calibration diagnostics (seed={seed})]")
     for split in ("scattered", "flock"):
@@ -618,11 +456,7 @@ def run_iou_calibration_diagnostics(
             f"gap={pr['score_gap']:.3f}{base_txt}"
         )
 
-    json_payload = {
-        "variant": VARIANT,
-        "seed": int(seed),
-        "patch_b": _strip_arrays(patch_records),
-    }
+    json_payload = {"variant": VARIANT, "seed": int(seed), "patch_b": _strip_arrays(patch_records)}
     if base_records is not None:
         json_payload["baseline"] = _strip_arrays(base_records)
     atomic_json_save(output_dir / f"{VARIANT}_calibration_seed{int(seed)}.json", json_payload)
@@ -637,11 +471,34 @@ def run_iou_calibration_diagnostics(
             b_rec,
             title=f"{split.title()} — Score vs. GT IoU (Patch B r={p_rec['pearson_r']:.2f})",
         )
-        _plot_score_gap_panel(
+        bar_series = [
+            {
+                "values": [p_rec["primary_mean_score"], p_rec["duplicate_mean_score"]],
+                "yerr": [p_rec["primary_std_score"], p_rec["duplicate_std_score"]],
+                "color": VARIANT_COLORS[VARIANT],
+                "bold": True,
+            }
+        ]
+        if b_rec is not None:
+            bar_series.insert(
+                0,
+                {
+                    "values": [b_rec["primary_mean_score"], b_rec["duplicate_mean_score"]],
+                    "yerr": [b_rec["primary_std_score"], b_rec["duplicate_std_score"]],
+                    "color": VARIANT_COLORS["baseline"],
+                    "alpha": 0.85,
+                },
+            )
+        plot_grouped_bars(
             axes[r_idx, 1],
-            p_rec,
-            b_rec,
+            ["Primary Match", "Duplicate Box"],
+            bar_series,
+            ylabel="Mean Score ± SD (score >= 0.3)",
             title=f"{split.title()} — Primary vs. Duplicate Confidence",
+            fmt="{:.2f}",
+            offset=0.02,
+            ylim=(0.0, 1.15),
+            fontsize=8.5,
         )
 
     legend_handles = [
@@ -650,18 +507,18 @@ def run_iou_calibration_diagnostics(
     ]
     if base_records is not None:
         legend_handles.insert(1, mpatches.Patch(color=VARIANT_COLORS["baseline"], label="Baseline"))
-    fig.legend(
-        handles=legend_handles,
-        loc="upper center",
-        bbox_to_anchor=(0.5, 0.94),
+    fig_path = output_dir / "figures" / f"{VARIANT}_calibration_diagnostics.png"
+    finalize_figure(
+        fig,
+        title=f"{VARIANT_LABEL} — IoU Calibration & Duplicate Score Gap (seed={seed})",
+        save_path=fig_path,
+        show=show,
+        extra_handles=legend_handles,
         ncol=len(legend_handles),
-        frameon=False,
+        legend_y=0.94,
+        rect_top=0.90,
         fontsize=9.5,
     )
-    fig.suptitle(f"{VARIANT_LABEL} — IoU Calibration & Duplicate Score Gap (seed={seed})", fontsize=12.5, fontweight="bold", y=0.99)
-    fig.tight_layout(rect=(0, 0, 1, 0.90))
-    fig_path = output_dir / "figures" / f"{VARIANT}_calibration_diagnostics.png"
-    save_and_show(fig, fig_path, show=show)
     print(f"Saved {VARIANT} calibration figure: {fig_path}")
     return json_payload
 

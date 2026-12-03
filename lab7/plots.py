@@ -16,8 +16,8 @@ import matplotlib.patches as mpatches
 import matplotlib.pyplot as plt
 import numpy as np
 import torch
-from torchvision.ops import box_iou
 
+from evaluation import classify_detections
 from experiment_utils import order_variants, summarize_seeds
 
 VARIANT_COLORS = {
@@ -102,99 +102,123 @@ def save_and_show(
     return saved
 
 
-@torch.no_grad()
-def classify_detections(
-    det: dict,
-    obj: tuple,
+def finalize_figure(
+    fig: plt.Figure,
+    legend_axes: list | tuple = (),
     *,
-    min_score: float = 0.3,
-    iou_threshold: float = 0.5,
-) -> dict:
-    """Classify one image's detections into primary, duplicate, and false_positive.
+    title: str = "",
+    save_path: Path | str | None = None,
+    show: bool = True,
+    extra_handles: list | None = None,
+    ncol: int = 4,
+    legend_y: float = 0.92,
+    rect_top: float = 0.82,
+    fontsize: float = 9.0,
+    dark_legend: bool = False,
+) -> Path | None:
+    """Deduplicate legend handles across axes, place legend cleanly outside panels, and save/show."""
+    seen = set()
+    handles, labels = [], []
+    for h in extra_handles or []:
+        lbl = h.get_label()
+        if lbl and lbl not in seen:
+            seen.add(lbl)
+            handles.append(h)
+            labels.append(lbl)
+    for ax in legend_axes:
+        for h, lbl in zip(*ax.get_legend_handles_labels()):
+            if lbl and lbl not in seen:
+                seen.add(lbl)
+                handles.append(h)
+                labels.append(lbl)
 
-    Follows the Task 7 card & ``average_precision()`` convention:
-    - Filter detections to ``scores >= min_score`` and process by descending score.
-    - Check each detection against same-class ground-truth boxes.
-    - Tag the highest-scoring match (``IoU >= iou_threshold``) as ``"primary"``,
-      subsequent hits on an already-matched object as ``"duplicate"``, and misses as
-      ``"false_positive"``.
+    if handles:
+        leg_kwargs = (
+            dict(frameon=True, facecolor="#1e293b", edgecolor="none")
+            if dark_legend
+            else dict(frameon=False)
+        )
+        leg = fig.legend(
+            handles,
+            labels,
+            loc="upper center",
+            bbox_to_anchor=(0.5, legend_y),
+            ncol=min(ncol, len(handles)),
+            fontsize=fontsize,
+            **leg_kwargs,
+        )
+        if dark_legend:
+            for txt in leg.get_texts():
+                txt.set_color("#f8fafc")
 
-    Args:
-        det: Single-image detection dictionary with ``boxes``, ``scores``, and ``labels``.
-        obj: Single-image ground-truth ``(boxes, labels)`` tuple.
-        min_score: Confidence threshold below which predictions are ignored.
-        iou_threshold: IoU cutoff required to associate a prediction with a ground-truth box.
+    if title:
+        fig.suptitle(title, fontsize=12.5, fontweight="bold", y=0.99)
+    fig.tight_layout(rect=(0, 0, 1, rect_top))
+    return save_and_show(fig, save_path, show=show)
 
-    Returns:
-        Dictionary with filtered/sorted tensors, ``status`` tags, ``source_indices``,
-        ``matched_gt_indices``, ``matched_ious``, and category counts.
-    """
-    true_boxes = obj[0].detach().cpu().float()
-    true_labels = obj[1].detach().cpu().long()
-    boxes = det["boxes"].detach().cpu().float()
-    scores = det["scores"].detach().cpu().float()
-    labels = det["labels"].detach().cpu().long()
 
-    keep = scores >= min_score
-    source_indices = keep.nonzero(as_tuple=False).flatten()
-    boxes, scores, labels = boxes[keep], scores[keep], labels[keep]
-    order = torch.argsort(scores, descending=True)
-    source_indices = source_indices[order]
-    boxes, scores, labels = boxes[order], scores[order], labels[order]
+def plot_grouped_bars(
+    ax: plt.Axes,
+    labels: list,
+    series: list,
+    *,
+    ylabel: str = "",
+    title: str = "",
+    fmt: str = "{:.2f}",
+    offset: float = 0.015,
+    ylim: tuple | None = None,
+    xtick_rotation: float = 0,
+    fontsize: float = 8.3,
+    show_values: bool = True,
+) -> None:
+    """Plot 1..K grouped bar series with optional error bars, diamond markers, and bar labels."""
+    x = np.arange(len(labels))
+    n = len(series)
+    width = min(0.55, 0.72 / n)
+    offsets = (np.arange(n) - (n - 1) / 2) * width
+    max_top = 0.0
 
-    matched = torch.zeros(len(true_boxes), dtype=torch.bool)
-    status = []
-    matched_gt_indices = []
-    matched_ious = []
-    n_primary = 0
-    n_duplicates = 0
-    n_false_positives = 0
+    for idx, spec in enumerate(series):
+        pos = x + offsets[idx]
+        vals = [float(v) for v in spec["values"]]
+        yerr = spec.get("yerr")
+        markers = spec.get("markers")
+        bars = ax.bar(
+            pos,
+            vals,
+            width,
+            yerr=yerr,
+            capsize=4 if yerr is not None else 0,
+            color=spec["color"],
+            alpha=spec.get("alpha", 0.9),
+            label=spec.get("label"),
+        )
+        errs = [float(e) for e in yerr] if yerr is not None else [0.0] * len(vals)
+        tops = [v + e for v, e in zip(vals, errs)]
+        if markers is not None:
+            ax.scatter(
+                pos,
+                markers,
+                marker="D",
+                s=46,
+                facecolor="#ffffff",
+                edgecolor="#111827",
+                linewidth=1.4,
+                zorder=5,
+                label=spec.get("marker_label"),
+            )
+            tops = [max(t, float(m)) for t, m in zip(tops, markers)]
+        if show_values:
+            label_bars(ax, bars, tops, vals, fmt=fmt, offset=offset, fontsize=fontsize, bold=spec.get("bold", False))
+        max_top = max([max_top, *tops])
 
-    for k in range(len(scores)):
-        lbl = int(labels[k])
-        same_class = (true_labels == lbl).nonzero(as_tuple=False).flatten()
-        if len(same_class) == 0:
-            status.append("false_positive")
-            matched_gt_indices.append(-1)
-            matched_ious.append(0.0)
-            n_false_positives += 1
-            continue
-
-        ious = box_iou(boxes[k : k + 1], true_boxes[same_class])[0]
-        best_iou, local_idx = ious.max(0)
-        iou_val = float(best_iou)
-        if iou_val < iou_threshold:
-            status.append("false_positive")
-            matched_gt_indices.append(-1)
-            matched_ious.append(iou_val)
-            n_false_positives += 1
-            continue
-
-        true_idx = int(same_class[local_idx])
-        matched_gt_indices.append(true_idx)
-        matched_ious.append(iou_val)
-        if not matched[true_idx]:
-            matched[true_idx] = True
-            status.append("primary")
-            n_primary += 1
-        else:
-            status.append("duplicate")
-            n_duplicates += 1
-
-    return {
-        "boxes": boxes,
-        "scores": scores,
-        "labels": labels,
-        "source_indices": source_indices,
-        "status": status,
-        "matched_gt_indices": matched_gt_indices,
-        "matched_ious": matched_ious,
-        "n_objects": len(true_boxes),
-        "n_kept": len(scores),
-        "n_primary": n_primary,
-        "n_duplicates": n_duplicates,
-        "n_false_positives": n_false_positives,
-    }
+    ax.set_xticks(x, labels, rotation=xtick_rotation, ha="right" if xtick_rotation else "center")
+    ax.set_ylim(*(ylim if ylim is not None else (0, max(max_top * 1.26, 1e-3))))
+    if ylabel:
+        ax.set_ylabel(ylabel)
+    if title:
+        ax.set_title(title, fontweight="bold")
+    ax.grid(axis="y", alpha=0.25)
 
 
 def _detection_legend_handles() -> list:
@@ -272,34 +296,55 @@ def _draw_scene_detections(
     return info
 
 
-def _finalize_detection_figure(
-    fig: plt.Figure,
-    title: str,
+def plot_detections(
+    images: torch.Tensor,
+    objects: list,
+    rows: list,
     *,
-    legend_y_titled: float,
-    legend_y_plain: float,
-    rect_titled: tuple,
-    rect_plain: tuple,
-) -> None:
-    """Place a high-contrast legend strip cleanly above image panels so boxes never get occluded."""
-    leg = fig.legend(
-        handles=_detection_legend_handles(),
-        loc="upper center",
-        bbox_to_anchor=(0.5, legend_y_titled if title else legend_y_plain),
-        ncol=4,
-        frameon=True,
-        facecolor="#1e293b",  # Dark strip keeps the white dashed "True box" indicator legible.
-        edgecolor="none",
-        fontsize=9,
+    title: str = "",
+    min_score: float = 0.3,
+    iou_threshold: float = 0.5,
+    n: int = 4,
+    save_path: Path | str | None = None,
+    show: bool = True,
+) -> Path | None:
+    """Render 1 or more rows of detection visualizations on aligned test scenes."""
+    n_rows = len(rows)
+    n = min(n, len(images), len(objects), *(len(dets) for _, dets in rows))
+    fig, axes = plt.subplots(
+        n_rows, n, figsize=(3.9 * n, 4.4 if n_rows == 1 else 4.0 * n_rows), squeeze=False, facecolor="#f8fafc"
     )
-    for txt in leg.get_texts():
-        txt.set_color("#f8fafc")
+    for r_idx, (row_label, dets) in enumerate(rows):
+        for c_idx in range(n):
+            ax = axes[r_idx, c_idx]
+            info = _draw_scene_detections(
+                ax, images[c_idx], objects[c_idx], dets[c_idx], min_score=min_score, iou_threshold=iou_threshold
+            )
+            ax.set_title(
+                f"{info['n_objects']} obj · {info['n_kept']} det ({info['n_duplicates']} dup)",
+                fontsize=9.5 if n_rows > 1 else 10.0,
+                pad=5 if n_rows > 1 else 6,
+            )
+            if row_label and c_idx == 0:
+                ax.set_ylabel(row_label, fontsize=10.5, fontweight="bold", labelpad=8)
 
-    if title:
-        fig.suptitle(title, fontsize=12.5, fontweight="bold", y=0.99)
-        fig.tight_layout(rect=rect_titled)
+    if n_rows == 1:
+        legend_y = 0.93 if title else 0.98
+        rect_top = 0.84 if title else 0.89
     else:
-        fig.tight_layout(rect=rect_plain)
+        legend_y = 0.945 if title else 0.985
+        rect_top = 0.89 if title else 0.93
+    return finalize_figure(
+        fig,
+        title=title,
+        save_path=save_path,
+        show=show,
+        extra_handles=_detection_legend_handles(),
+        ncol=4,
+        legend_y=legend_y,
+        rect_top=rect_top,
+        dark_legend=True,
+    )
 
 
 def plot_detections_clear(
@@ -314,44 +359,11 @@ def plot_detections_clear(
     save_path: Path | str | None = None,
     show: bool = True,
 ) -> Path | None:
-    """Render a standalone row of ``n`` test images with color-coded detection boxes.
-
-    Args:
-        images: Image batch tensor ``(N, 3, H, W)``.
-        objects: List of ground-truth ``(boxes, labels)`` tuples.
-        detections: List of per-image detection dictionaries.
-        title: Optional figure super-title.
-        min_score: Confidence threshold used for display/classification.
-        iou_threshold: IoU match threshold used for primary vs duplicate tagging.
-        n: Maximum number of scenes to render horizontally.
-        save_path: Optional output image path.
-        show: Whether to call ``plt.show()``.
-
-    Returns:
-        Saved figure ``Path`` or ``None``.
-    """
-    n = min(n, len(images), len(objects), len(detections))
-    fig, axes = plt.subplots(1, n, figsize=(3.9 * n, 4.4), squeeze=False, facecolor="#f8fafc")
-    for idx in range(n):
-        ax = axes[0, idx]
-        info = _draw_scene_detections(
-            ax, images[idx], objects[idx], detections[idx], min_score=min_score, iou_threshold=iou_threshold
-        )
-        ax.set_title(
-            f"{info['n_objects']} obj · {info['n_kept']} det ({info['n_duplicates']} dup)",
-            fontsize=10,
-            pad=6,
-        )
-
-    _finalize_detection_figure(
-        fig,
-        title,
-        legend_y_titled=0.93,
-        legend_y_plain=0.98,
-        rect_titled=(0, 0, 1, 0.84),
-        rect_plain=(0, 0, 1, 0.89),
+    """Render a standalone row of ``n`` test images with color-coded detection boxes."""
+    return plot_detections(
+        images, objects, [("", detections)],
+        title=title, min_score=min_score, iou_threshold=iou_threshold, n=n, save_path=save_path, show=show,
     )
-    return save_and_show(fig, save_path, show=show)
 
 
 def plot_detections_vs_baseline(
@@ -369,54 +381,13 @@ def plot_detections_vs_baseline(
     save_path: Path | str | None = None,
     show: bool = True,
 ) -> Path | None:
-    """Render a 2-row visual comparison (Baseline top row, Variant bottom row) on identical scenes.
-
-    Args:
-        images: Image batch tensor ``(N, 3, H, W)``.
-        objects: List of ground-truth ``(boxes, labels)`` tuples.
-        variant_detections: Variant model detections matching ``images``.
-        baseline_detections: Baseline model detections matching ``images``.
-        variant_label: Row label for the variant model.
-        baseline_label: Row label for the baseline model.
-        title: Optional figure super-title.
-        min_score: Confidence threshold used for display/classification.
-        iou_threshold: IoU match threshold used for primary vs duplicate tagging.
-        n: Number of scenes rendered side-by-side.
-        save_path: Optional output image path.
-        show: Whether to call ``plt.show()``.
-
-    Returns:
-        Saved figure ``Path`` or ``None``.
-    """
-    n = min(n, len(images), len(objects), len(variant_detections), len(baseline_detections))
-    fig, axes = plt.subplots(2, n, figsize=(3.9 * n, 8.0), squeeze=False, facecolor="#f8fafc")
-    rows = [
-        (baseline_label, baseline_detections),
-        (variant_label, variant_detections),
-    ]
-    for r_idx, (row_label, dets) in enumerate(rows):
-        for c_idx in range(n):
-            ax = axes[r_idx, c_idx]
-            info = _draw_scene_detections(
-                ax, images[c_idx], objects[c_idx], dets[c_idx], min_score=min_score, iou_threshold=iou_threshold
-            )
-            ax.set_title(
-                f"{info['n_objects']} obj · {info['n_kept']} det ({info['n_duplicates']} dup)",
-                fontsize=9.5,
-                pad=5,
-            )
-            if c_idx == 0:
-                ax.set_ylabel(row_label, fontsize=10.5, fontweight="bold", labelpad=8)
-
-    _finalize_detection_figure(
-        fig,
-        title,
-        legend_y_titled=0.945,
-        legend_y_plain=0.985,
-        rect_titled=(0, 0, 1, 0.89),
-        rect_plain=(0, 0, 1, 0.93),
+    """Render a 2-row visual comparison (Baseline top row, Variant bottom row) on identical scenes."""
+    return plot_detections(
+        images,
+        objects,
+        [(baseline_label, baseline_detections), (variant_label, variant_detections)],
+        title=title, min_score=min_score, iou_threshold=iou_threshold, n=n, save_path=save_path, show=show,
     )
-    return save_and_show(fig, save_path, show=show)
 
 
 def _normalize_histories(histories: dict | list) -> dict:
@@ -526,26 +497,23 @@ def plot_training_curves(
         ax.set_ylabel(key.replace("_", " "))
         ax.grid(True, alpha=0.25)
 
-    handles, labels = axes[0, 0].get_legend_handles_labels()
-    if len(by_seed) > 1:
-        handles.append(mlines.Line2D([], [], color=v_color, alpha=0.35, linewidth=1.2, label="Individual seeds"))
-        labels.append("Individual seeds")
-
-    fig.legend(
-        handles,
-        labels,
-        loc="upper center",
-        bbox_to_anchor=(0.5, 0.92 if title else 0.98),
-        ncol=len(labels),
-        frameon=False,
+    extra = (
+        [mlines.Line2D([], [], color=v_color, alpha=0.35, linewidth=1.2, label="Individual seeds")]
+        if len(by_seed) > 1
+        else None
+    )
+    return finalize_figure(
+        fig,
+        [axes[0, 0]],
+        title=title or "",
+        save_path=save_path,
+        show=show,
+        extra_handles=extra,
+        ncol=4,
+        legend_y=0.92 if title else 0.98,
+        rect_top=0.83 if title else 0.88,
         fontsize=9.5,
     )
-    if title:
-        fig.suptitle(title, fontsize=12.5, fontweight="bold", y=0.99)
-        fig.tight_layout(rect=(0, 0, 1, 0.83))
-    else:
-        fig.tight_layout(rect=(0, 0, 1, 0.88))
-    return save_and_show(fig, save_path, show=show)
 
 
 def plot_training_curves_pair(
@@ -605,112 +573,6 @@ def plot_training_curves_pair(
     return saved
 
 
-def _plot_map_panel(
-    ax: plt.Axes,
-    v_agg: dict,
-    b_agg: dict | None,
-    *,
-    variant_label: str,
-    baseline_label: str,
-    v_color: str,
-    b_color: str,
-) -> tuple:
-    """Plot mAP@0.5 bars (no NMS) overlaid with NMS@0.7 diamond markers on ``ax``."""
-    x = np.arange(2)
-    width = 0.34 if b_agg else 0.45
-    if b_agg:
-        b_means = [b_agg["scattered_mAP"][0], b_agg["flock_mAP"][0]]
-        b_stds = [b_agg["scattered_mAP"][1], b_agg["flock_mAP"][1]]
-        b_nms = [b_agg["scattered_mAP_nms07"][0], b_agg["flock_mAP_nms07"][0]]
-        bars_b = ax.bar(
-            x - width / 2, b_means, width, yerr=b_stds, capsize=4, color=b_color, alpha=0.88,
-            label=f"{baseline_label} (no NMS)",
-        )
-        ax.scatter(
-            x - width / 2, b_nms, marker="D", s=46, facecolor="#ffffff",
-            edgecolor="#111827", linewidth=1.4, zorder=5, label="With NMS@0.7",
-        )
-        label_bars(
-            ax,
-            bars_b,
-            [max(val + sd, nms_val) for val, sd, nms_val in zip(b_means, b_stds, b_nms)],
-            b_means,
-            fmt="{:.1f}",
-            offset=2.0,
-            fontsize=8.5,
-        )
-        v_pos = x + width / 2
-    else:
-        v_pos = x
-
-    v_means = [v_agg["scattered_mAP"][0], v_agg["flock_mAP"][0]]
-    v_stds = [v_agg["scattered_mAP"][1], v_agg["flock_mAP"][1]]
-    v_nms = [v_agg["scattered_mAP_nms07"][0], v_agg["flock_mAP_nms07"][0]]
-    bars_v = ax.bar(
-        v_pos, v_means, width, yerr=v_stds, capsize=4, color=v_color, alpha=0.9,
-        label=f"{variant_label} (no NMS)",
-    )
-    ax.scatter(
-        v_pos, v_nms, marker="D", s=46, facecolor="#ffffff",
-        edgecolor="#111827", linewidth=1.4, zorder=5, label="With NMS@0.7" if not b_agg else None,
-    )
-    label_bars(
-        ax,
-        bars_v,
-        [max(val + sd, nms_val) for val, sd, nms_val in zip(v_means, v_stds, v_nms)],
-        v_means,
-        fmt="{:.1f}",
-        offset=2.0,
-        fontsize=8.5,
-        bold=True,
-    )
-
-    ax.set_xticks(x, ["Scattered", "Flock"])
-    ax.set_ylim(0, 114)
-    ax.set_ylabel("mAP@0.5 (%)")
-    ax.set_title("Detection mAP (no NMS vs NMS@0.7)", fontweight="bold")
-    ax.grid(axis="y", alpha=0.25)
-    return x, width, v_pos
-
-
-def _plot_duplicate_panel(
-    ax: plt.Axes,
-    v_agg: dict,
-    b_agg: dict | None,
-    *,
-    x: np.ndarray,
-    width: float,
-    v_pos: np.ndarray,
-    v_color: str,
-    b_color: str,
-) -> None:
-    """Plot duplicate rates at ``score >= 0.3`` for variant and optional baseline."""
-    b_dups, b_dup_sd = [], []
-    if b_agg:
-        b_dups = [b_agg["scattered_dup_rate"][0], b_agg["flock_dup_rate"][0]]
-        b_dup_sd = [b_agg["scattered_dup_rate"][1], b_agg["flock_dup_rate"][1]]
-        bars_b = ax.bar(x - width / 2, b_dups, width, yerr=b_dup_sd, capsize=4, color=b_color, alpha=0.88)
-        label_bars(
-            ax, bars_b, [d + s for d, s in zip(b_dups, b_dup_sd)], b_dups,
-            fmt="{:.2f}", offset=0.015, fontsize=8.5,
-        )
-
-    v_dups = [v_agg["scattered_dup_rate"][0], v_agg["flock_dup_rate"][0]]
-    v_dup_sd = [v_agg["scattered_dup_rate"][1], v_agg["flock_dup_rate"][1]]
-    bars_v = ax.bar(v_pos, v_dups, width, yerr=v_dup_sd, capsize=4, color=v_color, alpha=0.9)
-    label_bars(
-        ax, bars_v, [d + s for d, s in zip(v_dups, v_dup_sd)], v_dups,
-        fmt="{:.2f}", offset=0.015, fontsize=8.5, bold=True,
-    )
-
-    max_dup = max([0.25] + [d + s for d, s in zip(v_dups, v_dup_sd)] + [d + s for d, s in zip(b_dups, b_dup_sd)])
-    ax.set_xticks(x, ["Scattered", "Flock"])
-    ax.set_ylim(0, min(1.05, max_dup * 1.28))
-    ax.set_ylabel("Duplicate fraction (score >= 0.3)")
-    ax.set_title("Duplicate Rate (lower is better)", fontweight="bold")
-    ax.grid(axis="y", alpha=0.25)
-
-
 def _plot_layer_panel(
     ax: plt.Axes,
     v_agg: dict,
@@ -753,129 +615,78 @@ def plot_variant_vs_baseline_metrics(
     save_path: Path | str | None = None,
     show: bool = True,
 ) -> Path | None:
-    """Compare multi-seed mAP (no NMS vs NMS@0.7), duplicate rate, and layer progression.
-
-    Args:
-        variant_summaries: Non-empty list of per-seed summary dicts for the variant.
-        baseline_summaries: Optional list of per-seed baseline summary dicts.
-        variant_label: Display name shown in titles and legends.
-        variant_key: Variant identifier used for color selection.
-        baseline_label: Display name for the baseline reference.
-        save_path: Optional destination image path.
-        show: Whether to call ``plt.show()``.
-
-    Returns:
-        Saved figure ``Path`` or ``None``.
-    """
+    """Compare multi-seed mAP (no NMS vs NMS@0.7), duplicate rate, and layer progression."""
     v_agg = summarize_seeds(variant_summaries)
     b_agg = summarize_seeds(baseline_summaries) if baseline_summaries else None
     v_color = _variant_color(variant_key or v_agg["variant"])
     b_color = VARIANT_COLORS["baseline"]
 
     fig, axes = plt.subplots(1, 3, figsize=(16.0, 4.8))
-    x, width, v_pos = _plot_map_panel(
-        axes[0],
-        v_agg,
-        b_agg,
-        variant_label=variant_label,
-        baseline_label=baseline_label,
-        v_color=v_color,
-        b_color=b_color,
+    splits = ["Scattered", "Flock"]
+    map_series = [
+        {
+            "values": [v_agg["scattered_mAP"][0], v_agg["flock_mAP"][0]],
+            "yerr": [v_agg["scattered_mAP"][1], v_agg["flock_mAP"][1]],
+            "markers": [v_agg["scattered_mAP_nms07"][0], v_agg["flock_mAP_nms07"][0]],
+            "marker_label": "With NMS@0.7",
+            "color": v_color,
+            "label": f"{variant_label} (no NMS)",
+            "bold": True,
+        }
+    ]
+    dup_series = [
+        {
+            "values": [v_agg["scattered_dup_rate"][0], v_agg["flock_dup_rate"][0]],
+            "yerr": [v_agg["scattered_dup_rate"][1], v_agg["flock_dup_rate"][1]],
+            "color": v_color,
+            "bold": True,
+        }
+    ]
+    if b_agg:
+        map_series.insert(
+            0,
+            {
+                "values": [b_agg["scattered_mAP"][0], b_agg["flock_mAP"][0]],
+                "yerr": [b_agg["scattered_mAP"][1], b_agg["flock_mAP"][1]],
+                "markers": [b_agg["scattered_mAP_nms07"][0], b_agg["flock_mAP_nms07"][0]],
+                "color": b_color,
+                "alpha": 0.88,
+                "label": f"{baseline_label} (no NMS)",
+            },
+        )
+        dup_series.insert(
+            0,
+            {
+                "values": [b_agg["scattered_dup_rate"][0], b_agg["flock_dup_rate"][0]],
+                "yerr": [b_agg["scattered_dup_rate"][1], b_agg["flock_dup_rate"][1]],
+                "color": b_color,
+                "alpha": 0.88,
+            },
+        )
+
+    plot_grouped_bars(
+        axes[0], splits, map_series, ylabel="mAP@0.5 (%)", title="Detection mAP (no NMS vs NMS@0.7)",
+        fmt="{:.1f}", offset=2.0, ylim=(0, 114), fontsize=8.5,
     )
-    _plot_duplicate_panel(
-        axes[1],
-        v_agg,
-        b_agg,
-        x=x,
-        width=width,
-        v_pos=v_pos,
-        v_color=v_color,
-        b_color=b_color,
+    plot_grouped_bars(
+        axes[1], splits, dup_series, ylabel="Duplicate fraction (score >= 0.3)", title="Duplicate Rate (lower is better)",
+        fmt="{:.2f}", offset=0.015, fontsize=8.5,
     )
+    axes[1].set_ylim(0, min(1.05, axes[1].get_ylim()[1]))
     _plot_layer_panel(
-        axes[2],
-        v_agg,
-        b_agg,
-        variant_label=variant_label,
-        baseline_label=baseline_label,
-        v_color=v_color,
-        b_color=b_color,
+        axes[2], v_agg, b_agg,
+        variant_label=variant_label, baseline_label=baseline_label, v_color=v_color, b_color=b_color,
     )
 
-    seen = set()
-    legend_handles = []
-    for axis in (axes[0], axes[2]):
-        for handle, lbl in zip(*axis.get_legend_handles_labels()):
-            if lbl and lbl not in seen:
-                seen.add(lbl)
-                legend_handles.append(handle)
-    fig.legend(
-        handles=legend_handles,
-        loc="upper center",
-        bbox_to_anchor=(0.5, 0.92),
-        ncol=min(4, len(legend_handles)),
-        frameon=False,
-        fontsize=8.8,
-    )
     title = (
         f"{variant_label} vs {baseline_label} — Multi-seed Summary (n={v_agg['n_seeds']})"
         if b_agg
         else f"{variant_label} — Multi-seed Summary (n={v_agg['n_seeds']})"
     )
-    fig.suptitle(title, fontsize=12.5, fontweight="bold", y=0.99)
-    fig.tight_layout(rect=(0, 0, 1, 0.80))
-    return save_and_show(fig, save_path, show=show)
-
-
-def _plot_comparison_map_panel(
-    ax: plt.Axes,
-    aggs: list,
-    *,
-    metric_key: str,
-    nms_key: str,
-    title: str,
-    x: np.ndarray,
-    labels: list,
-    colors: list,
-) -> None:
-    """Plot cross-variant mAP@0.5 bars (no NMS) and NMS@0.7 markers for one split."""
-    means = [a[metric_key][0] for a in aggs]
-    stds = [a[metric_key][1] for a in aggs]
-    nms_means = [a[nms_key][0] for a in aggs]
-    bars = ax.bar(x, means, width=0.55, yerr=stds, capsize=4, color=colors, alpha=0.9)
-    ax.scatter(x, nms_means, marker="D", s=48, facecolor="#ffffff", edgecolor="#111827", linewidth=1.5, zorder=5)
-    label_bars(
-        ax,
-        bars,
-        [max(val + sd, nms_val) for val, sd, nms_val in zip(means, stds, nms_means)],
-        means,
-        fmt="{:.1f}",
-        offset=2.0,
-        fontsize=8.8,
-        bold=True,
+    return finalize_figure(
+        fig, [axes[0], axes[2]], title=title, save_path=save_path, show=show,
+        ncol=4, legend_y=0.92, rect_top=0.80, fontsize=8.8,
     )
-    ax.set_xticks(x, labels, rotation=15, ha="right")
-    ax.set_ylim(0, 114)
-    ax.set_ylabel("mAP@0.5 (%)")
-    ax.set_title(title, fontweight="bold")
-    ax.grid(axis="y", alpha=0.25)
-
-
-def _plot_comparison_dup_panel(ax: plt.Axes, aggs: list, *, x: np.ndarray, labels: list) -> None:
-    """Plot cross-variant duplicate rate bars for scattered and flock splits."""
-    w = 0.35
-    s_dups = [a["scattered_dup_rate"][0] for a in aggs]
-    f_dups = [a["flock_dup_rate"][0] for a in aggs]
-    b1 = ax.bar(x - w / 2, s_dups, width=w, color="#0ea5e9", alpha=0.9)
-    b2 = ax.bar(x + w / 2, f_dups, width=w, color="#f43f5e", alpha=0.9)
-    label_bars(ax, b1, s_dups, s_dups, fmt="{:.2f}", offset=0.012, fontsize=8.0)
-    label_bars(ax, b2, f_dups, f_dups, fmt="{:.2f}", offset=0.012, fontsize=8.0)
-    max_d = max([0.25] + s_dups + f_dups)
-    ax.set_xticks(x, labels, rotation=15, ha="right")
-    ax.set_ylim(0, min(1.05, max_d * 1.28))
-    ax.set_ylabel("Duplicate fraction (score >= 0.3)")
-    ax.set_title("Duplicate Rate at >= 0.3", fontweight="bold")
-    ax.grid(axis="y", alpha=0.25)
 
 
 def plot_all_variants_comparison(
@@ -885,48 +696,72 @@ def plot_all_variants_comparison(
     save_path: Path | str | None = None,
     show: bool = True,
 ) -> Path | None:
-    """Compare all available Task 7 variants side by side (mAP, NMS gap, and duplicate rate).
-
-    Args:
-        summaries_by_variant: Mapping ``{variant: list[summary_dict]}``.
-        baseline_key: Key placed first in the bar chart when present.
-        save_path: Optional output image path.
-        show: Whether to call ``plt.show()``.
-
-    Returns:
-        Saved figure ``Path`` or ``None``.
-    """
+    """Compare all available Task 7 variants side by side (mAP, NMS gap, and duplicate rate)."""
     if not summaries_by_variant:
         raise ValueError("No summaries provided for cross-variant comparison.")
 
     ordered = order_variants(summaries_by_variant, baseline_key=baseline_key)
-
     aggs = [summarize_seeds(summaries_by_variant[k]) for k in ordered]
     colors = [_variant_color(k, idx) for idx, k in enumerate(ordered)]
-    x = np.arange(len(ordered))
     labels = [f"{a['variant']}\n(n={a['n_seeds']})" for a in aggs]
 
     fig, axes = plt.subplots(1, 3, figsize=(max(14.5, 3.6 * len(ordered)), 5.0))
-    _plot_comparison_map_panel(
-        axes[0], aggs, metric_key="scattered_mAP", nms_key="scattered_mAP_nms07",
-        title="Scattered mAP@0.5 (%)", x=x, labels=labels, colors=colors,
-    )
-    _plot_comparison_map_panel(
-        axes[1], aggs, metric_key="flock_mAP", nms_key="flock_mAP_nms07",
-        title="Flock mAP@0.5 (%)", x=x, labels=labels, colors=colors,
-    )
-    _plot_comparison_dup_panel(axes[2], aggs, x=x, labels=labels)
+    for idx, (mkey, nms_key, title) in enumerate((
+        ("scattered_mAP", "scattered_mAP_nms07", "Scattered mAP@0.5 (%)"),
+        ("flock_mAP", "flock_mAP_nms07", "Flock mAP@0.5 (%)"),
+    )):
+        plot_grouped_bars(
+            axes[idx],
+            labels,
+            [{
+                "values": [a[mkey][0] for a in aggs],
+                "yerr": [a[mkey][1] for a in aggs],
+                "markers": [a[nms_key][0] for a in aggs],
+                "color": colors,
+                "bold": True,
+            }],
+            ylabel="mAP@0.5 (%)",
+            title=title,
+            fmt="{:.1f}",
+            offset=2.0,
+            ylim=(0, 114),
+            xtick_rotation=15,
+            fontsize=8.8,
+        )
 
-    legend_handles = [
+    plot_grouped_bars(
+        axes[2],
+        labels,
+        [
+            {"values": [a["scattered_dup_rate"][0] for a in aggs], "color": "#0ea5e9", "label": "Scattered dup@0.3"},
+            {"values": [a["flock_dup_rate"][0] for a in aggs], "color": "#f43f5e", "label": "Flock dup@0.3"},
+        ],
+        ylabel="Duplicate fraction (score >= 0.3)",
+        title="Duplicate Rate at >= 0.3",
+        fmt="{:.2f}",
+        offset=0.012,
+        xtick_rotation=15,
+        fontsize=8.0,
+    )
+    axes[2].set_ylim(0, min(1.05, axes[2].get_ylim()[1]))
+
+    extra_handles = [
         mpatches.Patch(color="#4b5563", label="Bars: mAP (no NMS, mean ± SD)"),
         mlines.Line2D([], [], marker="D", markersize=7, linestyle="none", markerfacecolor="#ffffff", markeredgecolor="#111827", label="Diamond: mAP (NMS@0.7)"),
         mpatches.Patch(color="#0ea5e9", label="Scattered dup@0.3"),
         mpatches.Patch(color="#f43f5e", label="Flock dup@0.3"),
     ]
-    fig.legend(handles=legend_handles, loc="upper center", bbox_to_anchor=(0.5, 0.92), ncol=4, frameon=False, fontsize=9)
-    fig.suptitle("Task 7 — Cross-Variant Comparison (mAP@0.5 & Duplicate Suppression)", fontsize=12.5, fontweight="bold", y=0.99)
-    fig.tight_layout(rect=(0, 0, 1, 0.84))
-    return save_and_show(fig, save_path, show=show)
+    return finalize_figure(
+        fig,
+        title="Task 7 — Cross-Variant Comparison (mAP@0.5 & Duplicate Suppression)",
+        save_path=save_path,
+        show=show,
+        extra_handles=extra_handles,
+        ncol=4,
+        legend_y=0.92,
+        rect_top=0.84,
+        fontsize=9.0,
+    )
 
 
 def _plot_split_detections(

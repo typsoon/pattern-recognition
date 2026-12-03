@@ -26,13 +26,13 @@ import torch
 import torch.nn as nn
 from torchvision.ops import box_iou
 
-from checkpointing import checkpoint_paths, load_checkpoint
+from checkpointing import load_eval_model
 from common import C, SIZE, corners, load_datasets
-from evaluation import detect
+from evaluation import batched_forward, detect
 from experiment_utils import atomic_json_save
 from loss import detr_loss
 from network import conv, sine_encoding
-from plots import VARIANT_COLORS, save_and_show
+from plots import VARIANT_COLORS, finalize_figure, plot_grouped_bars
 from runner import run_variant_experiment
 
 VARIANT = "patch_c_spatial_refine"
@@ -345,47 +345,9 @@ class SpatialRefineDETR(nn.Module):
         return outputs
 
 
-def build_model(
-    d: int = DEFAULT_CONFIG["d"],
-    n_queries: int = DEFAULT_CONFIG["n_queries"],
-    n_encoder: int = DEFAULT_CONFIG["n_encoder"],
-    n_decoder: int = DEFAULT_CONFIG["n_decoder"],
-    heads: int = DEFAULT_CONFIG["heads"],
-    dropout: float = DEFAULT_CONFIG["dropout"],
-    init_box_size: float = DEFAULT_CONFIG["init_box_size"],
-    temperature: float = DEFAULT_CONFIG["temperature"],
-    share_box_head: bool = DEFAULT_CONFIG["share_box_head"],
-    use_stride4_fusion: bool = DEFAULT_CONFIG["use_stride4_fusion"],
-) -> nn.Module:
-    """Construct a DAB-style DETR model with 2D spatial anchors and iterative refinement.
-
-    Args:
-        d: Transformer hidden dimension.
-        n_queries: Number of spatial anchor queries.
-        n_encoder: Number of transformer encoder layers.
-        n_decoder: Number of spatial decoder layers.
-        heads: Number of multi-head attention heads.
-        dropout: Transformer dropout probability.
-        init_box_size: Initial normalized width/height of the uniform 2D anchor grid.
-        temperature: Sinusoidal frequency base for 4D anchor encoding.
-        share_box_head: Share a single box delta head across layers when ``True``.
-        use_stride4_fusion: Fuse stride-4 (``32x32``) features into ``16x16`` tokens.
-
-    Returns:
-        ``SpatialRefineDETR`` whose ``forward()`` outputs ``list[(logits, boxes)]`` per layer.
-    """
-    return SpatialRefineDETR(
-        d=d,
-        n_queries=n_queries,
-        n_encoder=n_encoder,
-        n_decoder=n_decoder,
-        heads=heads,
-        dropout=dropout,
-        init_box_size=init_box_size,
-        temperature=temperature,
-        share_box_head=share_box_head,
-        use_stride4_fusion=use_stride4_fusion,
-    )
+def build_model(**kwargs) -> nn.Module:
+    """Construct a DAB-style DETR model with 2D spatial anchors and iterative refinement."""
+    return SpatialRefineDETR(**kwargs)
 
 
 def _anchor_dispersion_stats(anchors: torch.Tensor) -> dict:
@@ -422,35 +384,20 @@ def _anchor_dispersion_stats(anchors: torch.Tensor) -> dict:
 
 @torch.no_grad()
 def _measure_layer_refinement(model: SpatialRefineDETR, images: torch.Tensor) -> list:
-    """Measure mean absolute box refinement ``|box_l - box_{l-1}|`` (in pixels) per decoder layer.
-
-    Args:
-        model: Trained ``SpatialRefineDETR`` in eval mode.
-        images: Split image tensor ``(N, 3, 128, 128)``.
-
-    Returns:
-        List of mean per-coordinate pixel shifts for transitions ``init -> L0``, ``L0 -> L1``, etc.
-    """
-    model.eval()
+    """Measure mean absolute box refinement ``|box_l - box_{l-1}|`` (in pixels) per decoder layer."""
     init_ref = model.ref_point_logits.sigmoid().detach().float()
     step_sums = None
-    total_images = 0
 
-    for start in range(0, len(images), 256):
-        batch = images[start : start + 256]
-        with torch.autocast("cuda", dtype=torch.float16):
-            outputs = model(batch)
-        prev = init_ref.unsqueeze(0).expand(len(batch), -1, -1)
+    for outputs in batched_forward(model, images):
+        prev = init_ref.unsqueeze(0).expand(len(outputs[0][1]), -1, -1)
         if step_sums is None:
             step_sums = [0.0 for _ in outputs]
         for idx, (_, boxes) in enumerate(outputs):
             curr = boxes.float()
-            delta_px = (curr - prev).abs().mean(dim=(1, 2)).sum().item() * SIZE
-            step_sums[idx] += float(delta_px)
+            step_sums[idx] += float((curr - prev).abs().mean(dim=(1, 2)).sum().item() * SIZE)
             prev = curr
-        total_images += len(batch)
 
-    return [round(s / max(total_images, 1), 3) for s in (step_sums or [])]
+    return [round(s / max(len(images), 1), 3) for s in (step_sums or [])]
 
 
 def _plot_anchor_canvas(
@@ -487,24 +434,6 @@ def _plot_anchor_canvas(
     ax.grid(True, alpha=0.25)
 
 
-def _plot_refinement_steps(ax: plt.Axes, refinement_by_split: dict) -> None:
-    """Plot mean layer-by-layer pixel refinement step magnitude for scattered vs. flock."""
-    n_steps = len(next(iter(refinement_by_split.values())))
-    x = np.arange(n_steps)
-    labels = [f"Init→L0"] + [f"L{i - 1}→L{i}" for i in range(1, n_steps)]
-    width = 0.34
-
-    sc_vals = refinement_by_split["scattered"]
-    fl_vals = refinement_by_split["flock"]
-    ax.bar(x - width / 2, sc_vals, width, color=VARIANT_COLORS[VARIANT], alpha=0.9, label="Scattered")
-    ax.bar(x + width / 2, fl_vals, width, color="#0891b2", alpha=0.85, label="Flock")
-
-    ax.set_xticks(x, labels)
-    ax.set_ylabel("Mean |Δbox| per coordinate (px)")
-    ax.set_title("Iterative Refinement Magnitude", fontweight="bold")
-    ax.grid(axis="y", alpha=0.25)
-
-
 def run_spatial_anchor_diagnostics(
     output_dir: Path | str,
     *,
@@ -512,30 +441,14 @@ def run_spatial_anchor_diagnostics(
     test_sets: dict | None = None,
     show: bool = True,
 ) -> dict:
-    """Visualize learned 2D anchor dispersion before/after training and iterative box shifts.
-
-    Saves JSON diagnostics to ``{output_dir}/{VARIANT}_anchor_diagnostics_seed{seed}.json``
-    and saves/displays ``{output_dir}/figures/{VARIANT}_anchor_dispersion.png``.
-
-    Args:
-        output_dir: Prepared artifact root directory.
-        seed: Checkpoint seed to inspect (default ``0``).
-        test_sets: Optional preloaded ``{split: (images, objects)}`` dictionary.
-        show: Whether to display the figure inline via ``plt.show()``.
-
-    Returns:
-        JSON-serializable dictionary of anchor dispersion and refinement statistics.
-    """
+    """Visualize learned 2D anchor dispersion before/after training and iterative box shifts."""
     output_dir = Path(output_dir)
     if test_sets is None:
         _, _, _, test_sets = load_datasets()
 
-    ckpt_path = checkpoint_paths(output_dir, VARIANT, seed)["ckpt"]
-    if not ckpt_path.is_file():
-        raise FileNotFoundError(f"Missing Patch C checkpoint for anchor diagnostics: {ckpt_path}")
-
-    model, _ = load_checkpoint(ckpt_path, build_model)
-    model.eval()
+    model = load_eval_model(output_dir, VARIANT, seed, build_model)
+    if model is None:
+        raise FileNotFoundError(f"Missing Patch C checkpoint for seed={seed} under {output_dir}")
 
     init_anchors = model.init_anchors.detach().cpu()
     learned_anchors = model.ref_point_logits.sigmoid().detach().cpu()
@@ -582,25 +495,37 @@ def run_spatial_anchor_diagnostics(
         color=VARIANT_COLORS[VARIANT],
         title=f"Learned Anchors (nn={learned_stats['mean_nn_center_dist']:.2f})",
     )
-    _plot_refinement_steps(axes[2], refinement_px)
+    n_steps = len(refinement_px["scattered"])
+    step_labels = ["Init→L0"] + [f"L{i - 1}→L{i}" for i in range(1, n_steps)]
+    plot_grouped_bars(
+        axes[2],
+        step_labels,
+        [
+            {"values": refinement_px["scattered"], "color": VARIANT_COLORS[VARIANT], "label": "Scattered"},
+            {"values": refinement_px["flock"], "color": "#0891b2", "alpha": 0.85, "label": "Flock"},
+        ],
+        ylabel="Mean |Δbox| per coordinate (px)",
+        title="Iterative Refinement Magnitude",
+        show_values=False,
+    )
 
     legend_handles = [
         mpatches.Patch(color=VARIANT_COLORS["baseline"], label="Initial 2D Grid"),
         mpatches.Patch(color=VARIANT_COLORS[VARIANT], label="Learned Anchors / Scattered"),
         mpatches.Patch(color="#0891b2", label="Flock Refinement"),
     ]
-    fig.legend(
-        handles=legend_handles,
-        loc="upper center",
-        bbox_to_anchor=(0.5, 0.96),
+    fig_path = output_dir / "figures" / f"{VARIANT}_anchor_dispersion.png"
+    finalize_figure(
+        fig,
+        title=f"{VARIANT_LABEL} — Anchor Dispersion & Iterative Refinement (seed={seed})",
+        save_path=fig_path,
+        show=show,
+        extra_handles=legend_handles,
         ncol=len(legend_handles),
-        frameon=False,
+        legend_y=0.96,
+        rect_top=0.90,
         fontsize=9.5,
     )
-    fig.suptitle(f"{VARIANT_LABEL} — Anchor Dispersion & Iterative Refinement (seed={seed})", fontsize=12.5, fontweight="bold", y=1.02)
-    fig.tight_layout(rect=(0, 0, 1, 0.90))
-    fig_path = output_dir / "figures" / f"{VARIANT}_anchor_dispersion.png"
-    save_and_show(fig, fig_path, show=show)
     print(f"Saved {VARIANT} anchor diagnostic figure: {fig_path}")
     return payload
 

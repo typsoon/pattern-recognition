@@ -27,14 +27,17 @@ import torch.nn as nn
 import torch.nn.functional as F
 from torchvision.ops import box_iou
 
-from checkpointing import checkpoint_paths, load_checkpoint, train_or_load
+from checkpointing import load_eval_model, train_or_load
 from common import C, SIZE, corners, load_datasets, make_set
 from evaluation import (
     apply_nms_to_detections,
+    batched_forward,
     detect,
     duplicate_stats,
     evaluate_full_suite,
     mAP_from_detections,
+    make_flip_rate_hook,
+    summarize_detections,
 )
 from experiment_utils import (
     add_output_arguments,
@@ -45,7 +48,7 @@ from experiment_utils import (
 )
 from loss import detr_loss, match
 from network import TinyDETR
-from plots import VARIANT_COLORS, classify_detections, label_bars, save_and_show
+from plots import VARIANT_COLORS, finalize_figure, plot_grouped_bars
 from training import train_detr
 
 DEFAULT_MIN_SCORE = 0.3
@@ -98,12 +101,10 @@ def _load_or_train_baseline(
     test_sets: dict,
 ) -> tuple:
     """Load cached baseline weights for ``seed`` or train/cache via shared helpers."""
-    paths = checkpoint_paths(output_dir, "baseline", seed)
-    if not force_retrain and paths["ckpt"].is_file():
-        model, _ = load_checkpoint(paths["ckpt"], TinyDETR)
-        model.eval()
-        summary = load_summary(output_dir, "baseline", seed)
-        return model, summary
+    if not force_retrain:
+        model = load_eval_model(output_dir, "baseline", seed, TinyDETR)
+        if model is not None:
+            return model, load_summary(output_dir, "baseline", seed)
 
     model, _, summary = train_or_load(
         output_dir,
@@ -128,7 +129,6 @@ def _load_or_train_baseline(
     return model, summary
 
 
-@torch.no_grad()
 def _collect_layer_predictions(
     model: nn.Module,
     images: torch.Tensor,
@@ -136,29 +136,14 @@ def _collect_layer_predictions(
     layer: int = -1,
     batch_size: int = 128,
 ) -> tuple:
-    """Run ``model`` in eval mode on ``images`` and return fp32 CPU tensors for one layer.
-
-    Args:
-        model: Trained ``TinyDETR`` instance.
-        images: Image batch tensor ``(N, 3, H, W)`` on CUDA/device.
-        layer: Decoder layer index (``0..2`` or ``-1`` for final layer).
-        batch_size: Mini-batch chunk size to bound VRAM usage.
-
-    Returns:
-        Tuple ``(scores, labels, boxes_xyxy, boxes_cxcywh)`` on CPU in ``float32``.
-    """
-    model.eval()
+    """Run ``model`` in eval mode on ``images`` and return fp32 CPU tensors for one layer."""
     all_scores, all_labels, all_xyxy, all_cxcywh = [], [], [], []
-    for start in range(0, len(images), batch_size):
-        with torch.autocast("cuda", dtype=torch.float16):
-            logits, boxes = model(images[start : start + batch_size])[layer]
-        probs_fg = logits.float().softmax(-1)[..., :C]
-        scores, labels = probs_fg.max(-1)
+    for logits, boxes in batched_forward(model, images, layer=layer, batch_size=batch_size):
+        scores, labels = logits.float().softmax(-1)[..., :C].max(-1)
         boxes_cxcywh = boxes.float()
-        boxes_xyxy = corners(boxes_cxcywh) * SIZE
         all_scores.append(scores.cpu())
         all_labels.append(labels.cpu())
-        all_xyxy.append(boxes_xyxy.cpu())
+        all_xyxy.append((corners(boxes_cxcywh) * SIZE).cpu())
         all_cxcywh.append(boxes_cxcywh.cpu())
     return (
         torch.cat(all_scores, dim=0),
@@ -168,52 +153,12 @@ def _collect_layer_predictions(
     )
 
 
-def _match_image_queries(
-    img_scores: torch.Tensor,
-    img_labels: torch.Tensor,
-    img_boxes_xyxy: torch.Tensor,
-    obj: tuple,
-    *,
-    min_score: float,
-    iou_threshold: float,
-) -> dict:
-    """Classify one image's queries via ``plots.classify_detections`` and group hits by GT object."""
-    det = {"boxes": img_boxes_xyxy, "scores": img_scores, "labels": img_labels}
-    info = classify_detections(det, obj, min_score=min_score, iou_threshold=iou_threshold)
-    ordered_qs = info["source_indices"].tolist()
-
-    object_hits = {}
-    primary_scores, primary_ious = [], []
-    dup_scores, dup_ious, fp_scores = [], [], []
-
-    for q_idx, tag, gt_idx, score, iou_val in zip(
-        ordered_qs,
-        info["status"],
-        info["matched_gt_indices"],
-        info["scores"].tolist(),
-        info["matched_ious"],
-    ):
-        if tag == "false_positive":
-            fp_scores.append(float(score))
-            continue
-        object_hits.setdefault(gt_idx, []).append(q_idx)
-        if tag == "primary":
-            primary_scores.append(float(score))
-            primary_ious.append(float(iou_val))
-        else:
-            dup_scores.append(float(score))
-            dup_ious.append(float(iou_val))
-
-    return {
-        "ordered_qs": ordered_qs,
-        "object_hits": object_hits,
-        "n_objects": info["n_objects"],
-        "primary_scores": primary_scores,
-        "primary_ious": primary_ious,
-        "dup_scores": dup_scores,
-        "dup_ious": dup_ious,
-        "fp_scores": fp_scores,
-    }
+def _dets_from_layer(scores: torch.Tensor, labels: torch.Tensor, boxes_xyxy: torch.Tensor) -> list:
+    """Wrap stacked layer tensors into ``classify_detections``-compatible per-image dicts."""
+    return [
+        {"boxes": boxes_xyxy[i], "scores": scores[i], "labels": labels[i]}
+        for i in range(len(scores))
+    ]
 
 
 def _summarize_query_fields(
@@ -260,26 +205,15 @@ def _analyze_split_specialization(
     scores, labels, boxes_xyxy, boxes_cxcywh = _collect_layer_predictions(model, images, layer=-1)
     n_queries = scores.shape[1]
     per_query = _summarize_query_fields(scores, boxes_cxcywh, min_score=min_score)
+    summary = summarize_detections(
+        _dets_from_layer(scores, labels, boxes_xyxy), objects,
+        min_score=min_score, iou_threshold=iou_threshold,
+    )
 
     cofire = np.zeros((n_queries, n_queries), dtype=np.int64)
-    primary_scores, primary_ious = [], []
-    dup_scores, dup_ious, fp_scores = [], [], []
-    n_objects_total, n_hit_objects, n_multi_query_objects = 0, 0, 0
-    total_hits_on_objects = 0
-
-    for idx in range(len(objects)):
-        info = _match_image_queries(
-            scores[idx], labels[idx], boxes_xyxy[idx], objects[idx],
-            min_score=min_score, iou_threshold=iou_threshold,
-        )
-        n_objects_total += info["n_objects"]
-        primary_scores.extend(info["primary_scores"])
-        primary_ious.extend(info["primary_ious"])
-        dup_scores.extend(info["dup_scores"])
-        dup_ious.extend(info["dup_ious"])
-        fp_scores.extend(info["fp_scores"])
-
-        for hit_qs in info["object_hits"].values():
+    n_hit_objects, n_multi_query_objects, total_hits_on_objects = 0, 0, 0
+    for object_hits in summary["per_image_hits"]:
+        for hit_qs in object_hits.values():
             n_hit_objects += 1
             total_hits_on_objects += len(hit_qs)
             if len(hit_qs) < 2:
@@ -313,17 +247,17 @@ def _analyze_split_specialization(
     ]
 
     return {
-        "n_objects": n_objects_total,
+        "n_objects": summary["n_objects"],
         "n_hit_objects": n_hit_objects,
         "n_multi_query_objects": n_multi_query_objects,
         "multi_query_object_fraction": round(n_multi_query_objects / max(n_hit_objects, 1), 4),
         "mean_queries_per_hit_object": round(total_hits_on_objects / max(n_hit_objects, 1), 3),
-        "duplicate_rate": round(len(dup_scores) / max(len(primary_scores) + len(dup_scores), 1), 4),
-        "primary_mean_score": round(_safe_mean(primary_scores), 4),
-        "duplicate_mean_score": round(_safe_mean(dup_scores), 4),
-        "fp_mean_score": round(_safe_mean(fp_scores), 4),
-        "primary_mean_iou": round(_safe_mean(primary_ious), 4),
-        "duplicate_mean_iou": round(_safe_mean(dup_ious), 4),
+        "duplicate_rate": summary["duplicate_rate"],
+        "primary_mean_score": round(_safe_mean(summary["primary_scores"]), 4),
+        "duplicate_mean_score": round(_safe_mean(summary["dup_scores"]), 4),
+        "fp_mean_score": round(_safe_mean(summary["fp_scores"]), 4),
+        "primary_mean_iou": round(_safe_mean(summary["primary_ious"]), 4),
+        "duplicate_mean_iou": round(_safe_mean(summary["dup_ious"]), 4),
         "all_pair_mean_center_dist_px": round(all_pair_dist, 2),
         "cofiring_pair_mean_center_dist_px": round(cofire_dist, 2),
         "per_query": per_query,
@@ -397,21 +331,23 @@ def _probe_decoder_attention(
         entropies = -(sa_cpu * sa_cpu.clamp_min(1e-12).log()).sum(dim=-1) / log_q
         diag_weights = sa_cpu.diagonal(dim1=1, dim2=2)
 
+        summary = summarize_detections(
+            _dets_from_layer(scores, labels, boxes_xyxy), sub_objects,
+            min_score=min_score, iou_threshold=iou_threshold,
+        )
         dup_sa, dup_ca, other_sa, other_ca = [], [], [], []
-        for idx, obj in enumerate(sub_objects):
-            info = _match_image_queries(
-                scores[idx], labels[idx], boxes_xyxy[idx], obj,
-                min_score=min_score, iou_threshold=iou_threshold,
-            )
+        for idx, (object_hits, ordered_qs) in enumerate(
+            zip(summary["per_image_hits"], summary["per_image_ordered_qs"])
+        ):
             dup_pair_set = set()
-            for hit_qs in info["object_hits"].values():
+            for hit_qs in object_hits.values():
                 for pair in combinations(hit_qs, 2):
                     qa, qb = sorted(pair)
                     dup_pair_set.add((qa, qb))
                     dup_sa.append(0.5 * float(sa_cpu[idx, qa, qb] + sa_cpu[idx, qb, qa]))
                     dup_ca.append(float((ca_norm[idx, qa] * ca_norm[idx, qb]).sum().item()))
 
-            for pair in combinations(info["ordered_qs"], 2):
+            for pair in combinations(ordered_qs, 2):
                 qa, qb = sorted(pair)
                 if (qa, qb) in dup_pair_set:
                     continue
@@ -433,19 +369,6 @@ def _probe_decoder_attention(
     return layer_stats
 
 
-def _summarize_layer_scores(detections: list, objects: list, *, min_score: float, iou_threshold: float) -> tuple:
-    """Compute mean primary and duplicate detection confidence scores for one split."""
-    prim, dups = [], []
-    for det, obj in zip(detections, objects):
-        info = classify_detections(det, obj, min_score=min_score, iou_threshold=iou_threshold)
-        for score, tag in zip(info["scores"].tolist(), info["status"]):
-            if tag == "primary":
-                prim.append(float(score))
-            elif tag == "duplicate":
-                dups.append(float(score))
-    return round(_safe_mean(prim), 4), round(_safe_mean(dups), 4)
-
-
 def analyze_layer_suppression(
     model: nn.Module,
     test_sets: dict,
@@ -454,18 +377,7 @@ def analyze_layer_suppression(
     min_score: float = DEFAULT_MIN_SCORE,
     iou_threshold: float = DEFAULT_IOU_THRESHOLD,
 ) -> dict:
-    """Run Diagnostic 2: decoder layer-by-layer mAP, duplicate counts, and attention probes.
-
-    Args:
-        model: Trained baseline ``TinyDETR`` model.
-        test_sets: Test split dictionary ``{split: (images, objects)}``.
-        n_layers: Number of decoder layers to probe.
-        min_score: Minimum score cutoff used for duplicate statistics.
-        iou_threshold: IoU match cutoff for duplicate classification.
-
-    Returns:
-        Dictionary with per-split ``layers`` detection metrics and ``attention`` probe metrics.
-    """
+    """Run Diagnostic 2: decoder layer-by-layer mAP, duplicate counts, and attention probes."""
     results = {}
     for split, (images, objects) in test_sets.items():
         layer_rows = []
@@ -474,8 +386,7 @@ def analyze_layer_suppression(
             dets_nms = apply_nms_to_detections(dets, nms_iou=0.7)
             map_no_nms = mAP_from_detections(dets, objects)
             map_nms = mAP_from_detections(dets_nms, objects)
-            dstats = duplicate_stats(dets, objects, min_score=min_score, iou_threshold=iou_threshold)
-            prim_s, dup_s = _summarize_layer_scores(dets, objects, min_score=min_score, iou_threshold=iou_threshold)
+            dstats = summarize_detections(dets, objects, min_score=min_score, iou_threshold=iou_threshold)
             layer_rows.append(
                 {
                     "layer": layer_idx + 1,
@@ -486,8 +397,8 @@ def analyze_layer_suppression(
                     "duplicates_per_object": dstats["duplicates_per_object"],
                     "n_primary": dstats["n_primary"],
                     "n_duplicates": dstats["n_duplicates"],
-                    "primary_mean_score": prim_s,
-                    "duplicate_mean_score": dup_s,
+                    "primary_mean_score": round(_safe_mean(dstats["primary_scores"]), 4),
+                    "duplicate_mean_score": round(_safe_mean(dstats["dup_scores"]), 4),
                 }
             )
         results[split] = {
@@ -624,64 +535,6 @@ def _eval_checkpoints_for_epochs(epochs: int) -> set:
     return {ep for ep in points if 1 <= ep <= epochs}
 
 
-def _make_diagnostic_epoch_hook(
-    probe_images: torch.Tensor,
-    probe_targets: list,
-    test_sets: dict,
-    *,
-    epochs: int,
-    min_score: float,
-) -> object:
-    """Create a per-epoch callback logging Hungarian flip rate and checkpoint test metrics."""
-    obj_is_scattered = torch.cat(
-        [torch.full((len(t[0]),), (idx % 2 == 0), dtype=torch.bool, device=probe_images.device)
-         for idx, t in enumerate(probe_targets)]
-    )
-    eval_epochs = _eval_checkpoints_for_epochs(epochs)
-    previous = None
-
-    @torch.no_grad()
-    def on_epoch_end(epoch_1based: int, model: nn.Module, entry: dict) -> dict:
-        nonlocal previous
-        was_training = model.training
-        metrics = {}
-        try:
-            model.eval()
-            with torch.autocast("cuda", dtype=torch.float16):
-                logits, boxes = model(probe_images)[-1]
-            _, query, obj = match(logits.float(), boxes.float(), probe_targets)
-            current = torch.full((len(obj_is_scattered),), -1, dtype=torch.long, device=probe_images.device)
-            current[obj] = query
-
-            if previous is not None:
-                valid = (previous >= 0) & (current >= 0)
-                flips = (current != previous) & valid
-                sc_valid = valid & obj_is_scattered
-                fl_valid = valid & (~obj_is_scattered)
-                metrics["flip_rate_all"] = round(float(flips[valid].float().mean().item()), 4) if valid.any() else 0.0
-                metrics["flip_rate_scattered"] = round(
-                    float(flips[sc_valid].float().mean().item()), 4
-                ) if sc_valid.any() else 0.0
-                metrics["flip_rate_flock"] = round(
-                    float(flips[fl_valid].float().mean().item()), 4
-                ) if fl_valid.any() else 0.0
-            previous = current
-
-            if epoch_1based in eval_epochs:
-                for split, (imgs, objs) in test_sets.items():
-                    dets = detect(model, imgs)
-                    dets_nms = apply_nms_to_detections(dets, nms_iou=0.7)
-                    dstats = duplicate_stats(dets, objs, min_score=min_score)
-                    metrics[f"{split}_mAP"] = mAP_from_detections(dets, objs)
-                    metrics[f"{split}_mAP_nms07"] = mAP_from_detections(dets_nms, objs)
-                    metrics[f"{split}_dup_rate"] = dstats["duplicate_rate"]
-            return metrics
-        finally:
-            model.train(was_training)
-
-    return on_epoch_end
-
-
 def run_or_load_flip_trajectory(
     output_dir: Path,
     *,
@@ -696,19 +549,26 @@ def run_or_load_flip_trajectory(
     cache_name: str,
     run_label: str,
 ) -> list | None:
-    """Train or load a cached epoch-by-epoch Hungarian flip-rate and mAP trajectory.
-
-    Stores artifacts under ``output_dir / "checkpoints"`` so ``summary.py`` never confuses
-    Part 1 diagnostic probes with Part 2 comparison variants.
-    """
+    """Train or load a cached epoch-by-epoch Hungarian flip-rate and mAP trajectory."""
     cache_path = output_dir / "checkpoints" / cache_name
     if not force_retrain and cache_path.is_file():
         return json.loads(cache_path.read_text(encoding="utf-8"))
 
     probe_images = train_images[:probe_size]
     probe_targets = train_targets[:probe_size]
-    hook = _make_diagnostic_epoch_hook(
-        probe_images, probe_targets, test_sets, epochs=epochs, min_score=min_score
+    split_mask = torch.cat(
+        [
+            torch.full((len(t[0]),), (idx % 2 == 0), dtype=torch.bool, device=probe_images.device)
+            for idx, t in enumerate(probe_targets)
+        ]
+    )
+    hook = make_flip_rate_hook(
+        probe_images,
+        probe_targets,
+        split_mask=split_mask,
+        test_sets=test_sets,
+        eval_epochs=_eval_checkpoints_for_epochs(epochs),
+        min_score=min_score,
     )
     run = train_detr(
         train_images=train_images,
@@ -757,20 +617,18 @@ def _analyze_density_probe(model: nn.Module, *, min_score: float, iou_threshold:
     probe_objs = sc_objs + fl_objs
 
     scores, labels, boxes_xyxy, _ = _collect_layer_predictions(model, probe_imgs, layer=-1)
+    dets = _dets_from_layer(scores, labels, boxes_xyxy)
     bin_order = [label for _, label in DENSITY_BINS]
     buckets = {b: {"n_images": 0, "n_obj": 0, "prim": 0, "dup": 0} for b in bin_order}
 
-    for idx, obj in enumerate(probe_objs):
+    for det, obj in zip(dets, probe_objs):
         n_obj = len(obj[0])
         bname = _assign_bin(n_obj, DENSITY_BINS)
-        info = _match_image_queries(
-            scores[idx], labels[idx], boxes_xyxy[idx], obj,
-            min_score=min_score, iou_threshold=iou_threshold,
-        )
+        dstats = duplicate_stats([det], [obj], min_score=min_score, iou_threshold=iou_threshold)
         buckets[bname]["n_images"] += 1
         buckets[bname]["n_obj"] += n_obj
-        buckets[bname]["prim"] += len(info["primary_scores"])
-        buckets[bname]["dup"] += len(info["dup_scores"])
+        buckets[bname]["prim"] += dstats["n_primary"]
+        buckets[bname]["dup"] += dstats["n_duplicates"]
 
     return [
         {
@@ -794,29 +652,19 @@ def analyze_scale_vs_fundamental(
     min_score: float = DEFAULT_MIN_SCORE,
     iou_threshold: float = DEFAULT_IOU_THRESHOLD,
 ) -> dict:
-    """Run Diagnostic 4a: separate stride-8 scale/crowding limits from duplicate formation.
-
-    Args:
-        model: Trained baseline ``TinyDETR`` model.
-        test_sets: Test split dictionary ``{split: (images, objects)}``.
-        min_score: Confidence cutoff used for active query matching.
-        iou_threshold: IoU cutoff used for GT association.
-
-    Returns:
-        Dictionary with ``size_bins``, ``spacing_bins`` (in 8px stride-8 cells), and ``density_probe``.
-    """
+    """Run Diagnostic 4a: separate stride-8 scale/crowding limits from duplicate formation."""
     records = []
     for _, (images, objects) in test_sets.items():
         scores, labels, boxes_xyxy, _ = _collect_layer_predictions(model, images, layer=-1)
-        for idx, obj in enumerate(objects):
+        summary = summarize_detections(
+            _dets_from_layer(scores, labels, boxes_xyxy), objects,
+            min_score=min_score, iou_threshold=iou_threshold,
+        )
+        for obj, object_hits in zip(objects, summary["per_image_hits"]):
             true_boxes = obj[0].detach().cpu().float()
             n_obj = len(true_boxes)
             if n_obj == 0:
                 continue
-            info = _match_image_queries(
-                scores[idx], labels[idx], boxes_xyxy[idx], obj,
-                min_score=min_score, iou_threshold=iou_threshold,
-            )
             centers = torch.stack(
                 [0.5 * (true_boxes[:, 0] + true_boxes[:, 2]), 0.5 * (true_boxes[:, 1] + true_boxes[:, 3])],
                 dim=-1,
@@ -834,7 +682,7 @@ def analyze_scale_vs_fundamental(
                     {
                         "size_bin": _assign_bin(sizes_px[j], SIZE_BINS),
                         "spacing_bin": _assign_bin(nn_cells[j], SPACING_BINS),
-                        "hits": len(info["object_hits"].get(j, [])),
+                        "hits": len(object_hits.get(j, [])),
                     }
                 )
 
@@ -845,49 +693,6 @@ def analyze_scale_vs_fundamental(
         "spacing_bins": _aggregate_object_bins(records, spacing_order, "spacing_bin"),
         "density_probe": _analyze_density_probe(model, min_score=min_score, iou_threshold=iou_threshold),
     }
-
-
-def _finalize_figure(
-    fig: plt.Figure,
-    legend_axes: list | tuple,
-    *,
-    title: str,
-    save_path: Path,
-    extra_handles: list | None = None,
-    ncol: int = 4,
-    legend_y: float = 0.925,
-    rect_top: float = 0.78,
-    fontsize: float = 8.4,
-) -> None:
-    """Deduplicate legend handles across axes, place legend outside panels, and save/show."""
-    seen = set()
-    handles, labels = [], []
-    for handle in (extra_handles or []):
-        lbl = handle.get_label()
-        if lbl and lbl not in seen:
-            seen.add(lbl)
-            handles.append(handle)
-            labels.append(lbl)
-    for axis in legend_axes:
-        for handle, lbl in zip(*axis.get_legend_handles_labels()):
-            if lbl and lbl not in seen:
-                seen.add(lbl)
-                handles.append(handle)
-                labels.append(lbl)
-
-    if handles:
-        fig.legend(
-            handles,
-            labels,
-            loc="upper center",
-            bbox_to_anchor=(0.5, legend_y),
-            ncol=min(ncol, len(handles)),
-            frameon=False,
-            fontsize=fontsize,
-        )
-    fig.suptitle(title, fontsize=12.5, fontweight="bold", y=0.99)
-    fig.tight_layout(rect=(0, 0, 1, rect_top))
-    save_and_show(fig, save_path)
 
 
 def _plot_trajectory_metrics_panel(
@@ -912,30 +717,6 @@ def _plot_trajectory_metrics_panel(
     ax.set_ylabel("mAP (%) / Duplicate rate (%)")
     ax.set_ylim(0, 108)
     ax.grid(True, alpha=0.25)
-
-
-def _plot_recall_dup_bars(
-    ax: plt.Axes,
-    rows: list,
-    *,
-    dup_key: str,
-    title: str,
-    add_legend_labels: bool = False,
-) -> None:
-    """Plot grouped object-recall and duplicate percentages over diagnostic bins."""
-    x = np.arange(len(rows))
-    w = 0.35
-    rec = [r["recall"] * 100 for r in rows]
-    dup = [r[dup_key] * 100 for r in rows]
-    b1 = ax.bar(x - w / 2, rec, width=w, color="#2563eb", alpha=0.9, label="Object recall (%)" if add_legend_labels else None)
-    b2 = ax.bar(x + w / 2, dup, width=w, color="#ef4444", alpha=0.9, label="Duplicate share (%)" if add_legend_labels else None)
-    label_bars(ax, b1, rec, rec, fmt="{:.0f}", offset=1.8, fontsize=8.3)
-    label_bars(ax, b2, dup, dup, fmt="{:.0f}", offset=1.8, fontsize=8.3)
-    ax.set_xticks(x, [r["bin"] for r in rows], fontsize=8.5)
-    ax.set_ylim(0, 114)
-    ax.set_ylabel("Percentage (%)")
-    ax.set_title(title, fontweight="bold")
-    ax.grid(axis="y", alpha=0.25)
 
 
 def _plot_query_specialization(query_diag: dict, save_path: Path) -> None:
@@ -980,24 +761,26 @@ def _plot_query_specialization(query_diag: dict, save_path: Path) -> None:
     ax.set_xlabel("Co-firing count across 400 scattered images")
     ax.grid(axis="x", alpha=0.25)
 
-    ax = axes[2]
     cats = ["Scattered\nPrimary", "Scattered\nDuplicate", "Flock\nPrimary", "Flock\nDuplicate"]
-    scores_v = [sc["primary_mean_score"], sc["duplicate_mean_score"], fl["primary_mean_score"], fl["duplicate_mean_score"]]
-    ious_v = [sc["primary_mean_iou"], sc["duplicate_mean_iou"], fl["primary_mean_iou"], fl["duplicate_mean_iou"]]
-    x = np.arange(len(cats))
-    w = 0.36
-    b1 = ax.bar(x - w / 2, scores_v, width=w, color="#2563eb", alpha=0.9, label="Mean confidence score")
-    b2 = ax.bar(x + w / 2, ious_v, width=w, color="#059669", alpha=0.9, label="Mean true-box IoU")
-    label_bars(ax, b1, scores_v, scores_v, fmt="{:.2f}", offset=0.015, fontsize=8.0)
-    label_bars(ax, b2, ious_v, ious_v, fmt="{:.2f}", offset=0.015, fontsize=8.0)
-    ax.axhline(DEFAULT_MIN_SCORE, color="#6b7280", linestyle=":", linewidth=1.2, label="Display threshold (0.30)")
-    ax.set_xticks(x, cats, fontsize=8.8)
-    ax.set_ylim(0, 1.12)
-    ax.set_ylabel("Mean value (0..1)")
-    ax.set_title("Primary vs Duplicate Score & IoU", fontweight="bold")
-    ax.grid(axis="y", alpha=0.25)
+    plot_grouped_bars(
+        axes[2],
+        cats,
+        [
+            {"values": [sc["primary_mean_score"], sc["duplicate_mean_score"], fl["primary_mean_score"], fl["duplicate_mean_score"]],
+             "color": "#2563eb", "label": "Mean confidence score"},
+            {"values": [sc["primary_mean_iou"], sc["duplicate_mean_iou"], fl["primary_mean_iou"], fl["duplicate_mean_iou"]],
+             "color": "#059669", "label": "Mean true-box IoU"},
+        ],
+        ylabel="Mean value (0..1)",
+        title="Primary vs Duplicate Score & IoU",
+        fmt="{:.2f}",
+        offset=0.015,
+        ylim=(0, 1.12),
+        fontsize=8.0,
+    )
+    axes[2].axhline(DEFAULT_MIN_SCORE, color="#6b7280", linestyle=":", linewidth=1.2, label="Display threshold (0.30)")
 
-    _finalize_figure(
+    finalize_figure(
         fig,
         [axes[2]],
         title="Part 1 — Diagnostic 1: Query Specialization & Spatial Co-firing Overlap",
@@ -1050,7 +833,7 @@ def _plot_layer_suppression(layer_diag: dict, save_path: Path) -> None:
     ax.set_title("Attention Probe (Scattered Subset)", fontweight="bold")
     ax.grid(True, alpha=0.25)
 
-    _finalize_figure(
+    finalize_figure(
         fig,
         axes,
         title="Part 1 — Diagnostic 2: Decoder Layer-by-Layer Suppression & Attention",
@@ -1058,6 +841,7 @@ def _plot_layer_suppression(layer_diag: dict, save_path: Path) -> None:
         ncol=4,
         legend_y=0.925,
         rect_top=0.74,
+        fontsize=8.4,
     )
 
 
@@ -1086,25 +870,27 @@ def _plot_matching_and_starvation(starvation_diag: dict, flip_traj: list | None,
             xlabel="Epoch",
         )
 
-    ax = axes[0, -1]
     b = starvation_diag["buckets"]
     keys = ("matched_positive", "unmatched_duplicate", "unmatched_background")
     names = ["Matched\nPositive", "Unmatched\nDuplicate", "Unmatched\nBackground"]
     g01 = [b[k]["mean_grad_norm_w01"] * 1e4 for k in keys]
     g10 = [b[k]["mean_grad_norm_w10"] * 1e4 for k in keys]
-    x = np.arange(len(keys))
-    w = 0.35
-    bars1 = ax.bar(x - w / 2, g01, width=w, color="#ef4444", alpha=0.9, label="no_object_weight=0.1 (starter)")
-    bars2 = ax.bar(x + w / 2, g10, width=w, color=VARIANT_COLORS["baseline"], alpha=0.85, label="no_object_weight=1.0 (ref)")
-    label_bars(ax, bars1, g01, g01, fmt="{:.2f}", offset=0.12, fontsize=8.0, bold=True)
-    label_bars(ax, bars2, g10, g10, fmt="{:.2f}", offset=0.12, fontsize=8.0)
-    ax.set_xticks(x, names, fontsize=9.0)
-    ax.set_ylim(0, max([1.0] + g01 + g10) * 1.28)
-    ax.set_ylabel("Mean logit grad norm (×1e-4)")
-    ax.set_title("Per-Slot Logit Gradient Starvation", fontweight="bold")
-    ax.grid(axis="y", alpha=0.25)
+    plot_grouped_bars(
+        axes[0, -1],
+        names,
+        [
+            {"values": g01, "color": "#ef4444", "label": "no_object_weight=0.1 (starter)", "bold": True},
+            {"values": g10, "color": VARIANT_COLORS["baseline"], "alpha": 0.85, "label": "no_object_weight=1.0 (ref)"},
+        ],
+        ylabel="Mean logit grad norm (×1e-4)",
+        title="Per-Slot Logit Gradient Starvation",
+        fmt="{:.2f}",
+        offset=0.12,
+        ylim=(0, max([1.0] + g01 + g10) * 1.28),
+        fontsize=8.0,
+    )
 
-    _finalize_figure(
+    finalize_figure(
         fig,
         axes[0],
         title="Part 1 — Diagnostic 3: Matching Instability & Gradient Starvation",
@@ -1123,31 +909,32 @@ def _plot_scale_vs_fundamental(
 ) -> None:
     """Plot object-size recall/duplicate split, stride-8 spacing effects, and density probe."""
     fig, axes = plt.subplots(1, 3, figsize=(16.2, 5.2))
-    _plot_recall_dup_bars(
-        axes[0],
-        scale_diag["size_bins"],
-        dup_key="dup_hit_rate",
-        title="Recall vs Duplicates by Object Size",
-        add_legend_labels=True,
-    )
-    _plot_recall_dup_bars(
-        axes[1],
-        scale_diag["spacing_bins"],
-        dup_key="dup_hit_rate",
-        title="Effect of Stride-8 Neighbor Spacing",
-    )
-
     subtitle = "Scene Density Probe (make_scene)"
     if base_30_summary:
         subtitle = f"Scene Density Probe (30ep base sc={base_30_summary['mAP_no_nms']['scattered']:.1f})"
-    _plot_recall_dup_bars(
-        axes[2],
-        scale_diag["density_probe"],
-        dup_key="duplicate_rate",
-        title=subtitle,
-    )
 
-    _finalize_figure(
+    panels = (
+        (scale_diag["size_bins"], "dup_hit_rate", "Recall vs Duplicates by Object Size", True),
+        (scale_diag["spacing_bins"], "dup_hit_rate", "Effect of Stride-8 Neighbor Spacing", False),
+        (scale_diag["density_probe"], "duplicate_rate", subtitle, False),
+    )
+    for ax, (rows, dup_key, title, add_lbl) in zip(axes, panels):
+        plot_grouped_bars(
+            ax,
+            [r["bin"] for r in rows],
+            [
+                {"values": [r["recall"] * 100 for r in rows], "color": "#2563eb", "label": "Object recall (%)" if add_lbl else None},
+                {"values": [r[dup_key] * 100 for r in rows], "color": "#ef4444", "label": "Duplicate share (%)" if add_lbl else None},
+            ],
+            ylabel="Percentage (%)",
+            title=title,
+            fmt="{:.0f}",
+            offset=1.8,
+            ylim=(0, 114),
+            fontsize=8.3,
+        )
+
+    finalize_figure(
         fig,
         [axes[0]],
         title="Part 1 — Diagnostic 4: Scale-Induced Limits vs. Fundamental Dynamics",
@@ -1155,6 +942,7 @@ def _plot_scale_vs_fundamental(
         ncol=4,
         legend_y=0.925,
         rect_top=0.78,
+        fontsize=8.4,
     )
 
 

@@ -9,12 +9,12 @@ from __future__ import annotations
 
 import argparse
 import math
-import weakref
 from functools import partial
 
 import torch
 import torch.nn.functional as F
-from loss import detr_loss, match
+from evaluation import make_flip_rate_hook as make_assignment_flip_hook
+from loss import detr_loss
 from torch import nn
 from torchvision.ops import generalized_box_iou_loss
 
@@ -152,45 +152,6 @@ def dn_loss(model_out, targets, *, dn_weight: float = 1.0):
                                       "weighted_dn_loss": (dn_weight * dn_total).detach().item()}
 
 
-def make_assignment_flip_hook(probe_size=32):
-    """Track which matching query owns each GT on a fixed, unaugmented train probe.
-
-    Pass the same hook factory to baseline train_detr(on_epoch_end=...) for a
-    comparable baseline curve. State resets for each newly constructed model/seed.
-    """
-    previous_model, previous = None, None
-    probe = None
-
-    @torch.no_grad()
-    def on_epoch_end(epoch, model, entry):
-        nonlocal previous_model, previous, probe
-        if probe is None:
-            from common import load_datasets
-            images, _, targets, _ = load_datasets()
-            probe = images[:probe_size], _targets(targets[:probe_size])
-        if previous_model is None or previous_model() is not model:
-            previous_model, previous = weakref.ref(model), None
-        images, targets = probe
-        was_training = model.training
-        try:
-            model.eval()
-            logits, boxes = model(images)[-1]
-            _image, query, obj = match(logits, boxes, targets)
-            current = torch.full((sum(len(t[0]) for t in targets),), -1, device=logits.device)
-            current[obj] = query
-            metrics: dict[str, int | float] = {"assignment_probe_objects": current.numel()}
-            if previous is not None:
-                eligible = (previous >= 0) & (current >= 0)
-                metrics["assignment_flip_rate"] = (float((current[eligible] != previous[eligible]).float().mean().item())
-                                                    if eligible.any() else 0.0)
-            previous = current
-            return metrics
-        finally:
-            model.train(was_training)
-
-    return on_epoch_end
-
-
 def main(argv=None):
     from runner import run_variant_experiment
 
@@ -215,6 +176,3 @@ def main(argv=None):
 
 if __name__ == "__main__":
     main()
-
-# %%
-# %%

@@ -23,125 +23,6 @@ from network import TinyDETR
 warnings.filterwarnings("ignore", message=r"Detected call of `lr_scheduler\.step\(\)` before")
 
 
-def _unpack_loss(raw_loss: torch.Tensor | tuple) -> tuple:
-    """Normalize custom or starter loss outputs into ``(scalar_loss, extra_metrics)``.
-
-    Args:
-        raw_loss: Either a scalar loss tensor or a ``(loss_tensor, metrics_dict)`` pair.
-
-    Returns:
-        Tuple ``(loss_tensor, extra_metrics_dict)``.
-    """
-    if isinstance(raw_loss, tuple):
-        loss, extra = raw_loss
-        return loss, extra
-    return raw_loss, {}
-
-
-def _train_step(
-    model: nn.Module,
-    batch_images: torch.Tensor,
-    batch_targets: list,
-    *,
-    loss_fn: Callable,
-    forward_fn: Callable | None,
-    optimizer: torch.optim.Optimizer,
-    scaler: torch.amp.GradScaler,
-    schedule: torch.optim.lr_scheduler.LRScheduler,
-    grad_clip: float,
-) -> tuple:
-    """Run one mixed-precision forward/backward/optimizer step for a single mini-batch.
-
-    Args:
-        model: Model being trained.
-        batch_images: Mini-batch tensor on the training device.
-        batch_targets: List of target dictionaries for the mini-batch.
-        loss_fn: Callable computing scalar loss or ``(loss, metrics_dict)``.
-        forward_fn: Optional custom forward hook receiving ``(model, batch_images, batch_targets)``.
-        optimizer: Optimizer instance updating ``model`` parameters.
-        scaler: CUDA AMP gradient scaler.
-        schedule: Learning-rate scheduler stepped once per batch.
-        grad_clip: Maximum gradient norm threshold applied after unscaling.
-
-    Returns:
-        Tuple ``(loss_value, extra_metrics_dict)`` as Python scalars.
-    """
-    with torch.autocast("cuda", dtype=torch.float16):
-        # forward_fn lets training-only patches (e.g., DN-DETR noisy GT queries) consume batch_targets.
-        outputs = (
-            model(batch_images)
-            if forward_fn is None
-            else forward_fn(model, batch_images, batch_targets)
-        )
-    loss, batch_extra = _unpack_loss(loss_fn(outputs, batch_targets))
-
-    optimizer.zero_grad()
-    scaler.scale(loss).backward()
-    scaler.unscale_(optimizer)
-    nn.utils.clip_grad_norm_(model.parameters(), grad_clip)
-    scaler.step(optimizer)
-    scaler.update()
-    schedule.step()
-    return float(loss.item()), batch_extra
-
-
-def _train_one_epoch(
-    model: nn.Module,
-    train_images: torch.Tensor,
-    train_targets: list,
-    *,
-    batch_size: int,
-    steps_per_epoch: int,
-    loss_fn: Callable,
-    forward_fn: Callable | None,
-    optimizer: torch.optim.Optimizer,
-    scaler: torch.amp.GradScaler,
-    schedule: torch.optim.lr_scheduler.LRScheduler,
-    grad_clip: float,
-) -> tuple:
-    """Train one full epoch over shuffled mini-batches and average logged losses.
-
-    Args:
-        model: Model in training mode.
-        train_images: Full training image tensor.
-        train_targets: Full list of training target dictionaries.
-        batch_size: Mini-batch size.
-        steps_per_epoch: Number of batches per epoch used for averaging.
-        loss_fn: Loss callable passed to ``_train_step``.
-        forward_fn: Optional forward hook passed to ``_train_step``.
-        optimizer: Optimizer instance.
-        scaler: AMP gradient scaler.
-        schedule: Per-step learning-rate scheduler.
-        grad_clip: Gradient norm clip value.
-
-    Returns:
-        Tuple ``(mean_loss, mean_extra_metrics)`` rounded to 5 decimal places.
-    """
-    model.train()
-    total_loss = 0.0
-    extra_sums = {}
-    for batch in torch.randperm(len(train_images), device=device).split(batch_size):
-        batch_images = train_images[batch]
-        batch_targets = [train_targets[i] for i in batch.tolist()]
-        loss_val, batch_extra = _train_step(
-            model,
-            batch_images,
-            batch_targets,
-            loss_fn=loss_fn,
-            forward_fn=forward_fn,
-            optimizer=optimizer,
-            scaler=scaler,
-            schedule=schedule,
-            grad_clip=grad_clip,
-        )
-        total_loss += loss_val
-        for key, value in batch_extra.items():
-            extra_sums[key] = extra_sums.get(key, 0.0) + float(value)
-
-    extra_means = {key: round(val / steps_per_epoch, 5) for key, val in extra_sums.items()}
-    return round(total_loss / steps_per_epoch, 5), extra_means
-
-
 def _format_epoch_log(
     label: str,
     seed: int,
@@ -150,19 +31,7 @@ def _format_epoch_log(
     entry: dict,
     elapsed: float,
 ) -> str:
-    """Format a compact progress log line for console output and persistent Drive logs.
-
-    Args:
-        label: Variant or run display label.
-        seed: Random seed of the current run.
-        epoch_1based: Current epoch index starting at 1.
-        total_epochs: Total configured epochs.
-        entry: Epoch history dictionary containing ``loss`` and optional custom scalar terms.
-        elapsed: Total wall-clock seconds elapsed since training start.
-
-    Returns:
-        Formatted single-line progress string.
-    """
+    """Format a compact progress log line for console output and persistent Drive logs."""
     base_keys = {"epoch", "loss", "lr", "elapsed_sec"}
     extras = ", ".join(
         f"{k}={entry[k]:.3f}"
@@ -195,31 +64,8 @@ def train_detr(
     log_every: int = 5,
     label: str = "baseline",
 ) -> dict:
-    """Train a DETR-style model from scratch on the fixed Task 7 training set.
-
-    Args:
-        train_images: Optional override tensor for training images. Loaded if omitted.
-        train_targets: Optional override list for training targets. Loaded if omitted.
-        model_fn: Zero-argument callable returning an initialized ``nn.Module``.
-        loss_fn: Callable ``(model_out, batch_targets) -> scalar_loss`` or ``(loss, metrics_dict)``.
-        forward_fn: Optional ``(model, images_batch, batch_targets) -> model_out`` hook.
-        on_epoch_end: Optional ``(epoch_1based, model, entry_dict) -> dict | None`` hook.
-        epochs: Number of training epochs (max 30 unless ``allow_long_part1=True``).
-        seed: Reproducibility seed passed to ``set_all_seeds``.
-        lr: Maximum OneCycleLR learning rate.
-        batch_size: Mini-batch size.
-        weight_decay: AdamW weight decay factor.
-        grad_clip: Max L2 gradient norm before clipping.
-        pct_start: OneCycleLR warmup fraction.
-        allow_long_part1: Must stay ``False`` in Part 2 to enforce the 30-epoch budget.
-        log_every: Console log frequency in epochs.
-        label: Human-readable run tag included in log lines.
-
-    Returns:
-        Dictionary ``{"model": model, "history": history, "train_time_sec": float, "epochs": int, "seed": int}``.
-    """
+    """Train a DETR-style model from scratch on the fixed Task 7 training set."""
     if not allow_long_part1:
-        # Enforce the Task 7 card limit (max 30 epochs for Part 2 methods; longer runs only in Part 1).
         assert epochs <= 30, (
             f"Part 2 budget is at most 30 epochs per run (got {epochs}); "
             "pass allow_long_part1=True only for Part 1 analysis."
@@ -242,23 +88,38 @@ def train_detr(
     start = time.time()
 
     for epoch in range(epochs):
-        mean_loss, extra_means = _train_one_epoch(
-            model,
-            train_images,
-            train_targets,
-            batch_size=batch_size,
-            steps_per_epoch=steps_per_epoch,
-            loss_fn=loss_fn,
-            forward_fn=forward_fn,
-            optimizer=optimizer,
-            scaler=scaler,
-            schedule=schedule,
-            grad_clip=grad_clip,
-        )
+        model.train()
+        total_loss = 0.0
+        extra_sums = {}
+        for batch in torch.randperm(len(train_images), device=device).split(batch_size):
+            batch_images = train_images[batch]
+            batch_targets = [train_targets[i] for i in batch.tolist()]
+            with torch.autocast("cuda", dtype=torch.float16):
+                outputs = (
+                    model(batch_images)
+                    if forward_fn is None
+                    else forward_fn(model, batch_images, batch_targets)
+                )
+            raw_loss = loss_fn(outputs, batch_targets)
+            loss, batch_extra = raw_loss if isinstance(raw_loss, tuple) else (raw_loss, {})
+
+            optimizer.zero_grad()
+            scaler.scale(loss).backward()
+            scaler.unscale_(optimizer)
+            nn.utils.clip_grad_norm_(model.parameters(), grad_clip)
+            scaler.step(optimizer)
+            scaler.update()
+            schedule.step()
+
+            total_loss += float(loss.item())
+            for key, value in batch_extra.items():
+                extra_sums[key] = extra_sums.get(key, 0.0) + float(value)
+
         elapsed = time.time() - start
+        extra_means = {k: round(v / steps_per_epoch, 5) for k, v in extra_sums.items()}
         entry = {
             "epoch": epoch + 1,
-            "loss": mean_loss,
+            "loss": round(total_loss / steps_per_epoch, 5),
             "lr": float(optimizer.param_groups[0]["lr"]),
             "elapsed_sec": round(elapsed, 2),
             **extra_means,
