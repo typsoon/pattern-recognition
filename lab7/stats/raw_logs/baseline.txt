@@ -1,0 +1,34 @@
+Drive already mounted at /content/drive; to attempt to forcibly remount, call drive.mount("/content/drive", force_remount=True).
+[baseline seed=0] epoch  1/30: loss 23.855 (17 s)
+[baseline seed=0] epoch  5/30: loss 7.198 (74 s)
+[baseline seed=0] epoch 10/30: loss 5.368 (149 s)
+[baseline seed=0] epoch 15/30: loss 4.559 (223 s)
+[baseline seed=0] epoch 20/30: loss 3.997 (298 s)
+[baseline seed=0] epoch 25/30: loss 3.643 (373 s)
+[baseline seed=0] epoch 30/30: loss 3.512 (447 s)
+[baseline seed=0] evaluate(): {'scattered': 90.9, 'flock': 46.1} | NMS@0.7: {'scattered': 98.7, 'flock': 49.1} | dup@0.3: {'scattered': 0.5429, 'flock': 0.5017} | layers: {'scattered': [91.7, 91.3, 90.9], 'flock': [45.2, 47.3, 46.1]}
+[baseline seed=1] epoch  1/30: loss 23.820 (15 s)
+[baseline seed=1] epoch  5/30: loss 7.260 (75 s)
+[baseline seed=1] epoch 10/30: loss 5.461 (150 s)
+[baseline seed=1] epoch 15/30: loss 4.710 (225 s)
+[baseline seed=1] epoch 20/30: loss 4.125 (300 s)
+[baseline seed=1] epoch 25/30: loss 3.760 (374 s)
+[baseline seed=1] epoch 30/30: loss 3.623 (449 s)
+[baseline seed=1] evaluate(): {'scattered': 88.3, 'flock': 41.0} | NMS@0.7: {'scattered': 98.2, 'flock': 43.2} | dup@0.3: {'scattered': 0.5614, 'flock': 0.4987} | layers: {'scattered': [88.3, 88.8, 88.3], 'flock': [42.1, 41.6, 41.0]}
+[baseline seed=2] epoch  1/30: loss 23.622 (15 s)
+[baseline seed=2] epoch  5/30: loss 7.047 (75 s)
+[baseline seed=2] epoch 10/30: loss 5.339 (150 s)
+[baseline seed=2] epoch 15/30: loss 4.545 (225 s)
+[baseline seed=2] epoch 20/30: loss 3.994 (300 s)
+[baseline seed=2] epoch 25/30: loss 3.668 (375 s)
+[baseline seed=2] epoch 30/30: loss 3.536 (449 s)
+[baseline seed=2] evaluate(): {'scattered': 90.6, 'flock': 43.9} | NMS@0.7: {'scattered': 98.4, 'flock': 46.3} | dup@0.3: {'scattered': 0.502, 'flock': 0.4918} | layers: {'scattered': [91.3, 91.2, 90.6], 'flock': [42.8, 44.3, 43.9]}
+
+[baseline summary over seeds [0, 1, 2]] scattered=89.9 ± 1.4 (NMS@0.7 98.4), flock=43.7 ± 2.6 (NMS@0.7 46.2), dup@0.3=(sc 0.535, fl 0.497)
+Saved baseline figures: ['/content/drive/MyDrive/pr_task7/figures/baseline_curves_clear.png', '/content/drive/MyDrive/pr_task7/figures/baseline_metrics_clear.png', '/content/drive/MyDrive/pr_task7/figures/baseline_detections_scattered_clear.png', '/content/drive/MyDrive/pr_task7/figures/baseline_detections_flock_clear.png']
+
+--- STDERR ---
+INFO: Generated train (6000, 3, 128, 128), test {'scattered': 400, 'flock': 400} (20 s)
+INFO: Saved checkpoint and summary for baseline (seed=0)
+INFO: Saved checkpoint and summary for baseline (seed=1)
+INFO: Saved checkpoint and summary for baseline (seed=2)

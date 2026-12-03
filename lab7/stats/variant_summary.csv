@@ -1,0 +1,5 @@
+variant,n_seeds,seeds,scattered_mAP_mean,scattered_mAP_sd,scattered_nms07_mean,scattered_nms_gap,delta_scattered_mAP,flock_mAP_mean,flock_mAP_sd,flock_nms07_mean,flock_nms_gap,delta_flock_mAP,scattered_dup_mean,scattered_dup_sd,flock_dup_mean,flock_dup_sd,train_time_mean_sec,train_time_sd_sec,scattered_layer_means,flock_layer_means
+baseline,3,"[0, 1, 2]",89.93,1.42,98.43,8.5,0.0,43.67,2.56,46.2,2.53,0.0,0.5354,0.0304,0.4974,0.0051,448.3,1.2,"[90.4, 90.4, 89.9]","[43.4, 44.4, 43.7]"
+patch_a_dn,3,"[0, 1, 2]",79.47,4.3,92.73,13.27,-10.46,19.4,1.48,19.57,0.17,-24.27,0.6904,0.0423,0.3599,0.0177,536.3,1.2,"[76.9, 78.4, 79.5]","[16.0, 19.2, 19.4]"
+patch_b_iou_loss,3,"[0, 1, 2]",92.37,1.53,97.97,5.6,2.44,48.87,1.91,53.4,4.53,5.2,0.497,0.0315,0.5288,0.011,440.3,3.5,"[89.6, 92.1, 92.4]","[42.8, 47.8, 48.9]"
+patch_c_spatial_refine,3,"[0, 1, 2]",98.1,0.44,98.7,0.6,8.17,21.37,1.12,21.5,0.13,-22.3,0.2523,0.013,0.2536,0.0139,466.0,1.0,"[93.3, 96.3, 98.1]","[18.8, 20.5, 21.4]"

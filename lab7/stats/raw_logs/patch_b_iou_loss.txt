@@ -1,0 +1,38 @@
+Drive already mounted at /content/drive; to attempt to forcibly remount, call drive.mount("/content/drive", force_remount=True).
+[patch_b_iou_loss seed=0] epoch  1/30: loss 20.288 | cls_loss=0.060, mean_iou=0.028 (15 s)
+[patch_b_iou_loss seed=0] epoch  5/30: loss 8.065 | cls_loss=1.266, mean_iou=0.369 (73 s)
+[patch_b_iou_loss seed=0] epoch 10/30: loss 7.677 | cls_loss=1.806, mean_iou=0.506 (146 s)
+[patch_b_iou_loss seed=0] epoch 15/30: loss 7.165 | cls_loss=1.872, mean_iou=0.580 (219 s)
+[patch_b_iou_loss seed=0] epoch 20/30: loss 6.710 | cls_loss=1.825, mean_iou=0.624 (292 s)
+[patch_b_iou_loss seed=0] epoch 25/30: loss 6.452 | cls_loss=1.827, mean_iou=0.659 (365 s)
+[patch_b_iou_loss seed=0] epoch 30/30: loss 6.362 | cls_loss=1.824, mean_iou=0.670 (437 s)
+[patch_b_iou_loss seed=0] evaluate(): {'scattered': 90.6, 'flock': 47.3} | NMS@0.7: {'scattered': 98.1, 'flock': 52.4} | dup@0.3: {'scattered': 0.5326, 'flock': 0.5168} | layers: {'scattered': [89.6, 90.6, 90.6], 'flock': [40.2, 46.6, 47.3]}
+[patch_b_iou_loss seed=1] epoch  1/30: loss 20.257 | cls_loss=0.069, mean_iou=0.031 (15 s)
+[patch_b_iou_loss seed=1] epoch  5/30: loss 8.018 | cls_loss=1.330, mean_iou=0.381 (74 s)
+[patch_b_iou_loss seed=1] epoch 10/30: loss 7.621 | cls_loss=1.800, mean_iou=0.510 (148 s)
+[patch_b_iou_loss seed=1] epoch 15/30: loss 7.094 | cls_loss=1.849, mean_iou=0.583 (222 s)
+[patch_b_iou_loss seed=1] epoch 20/30: loss 6.678 | cls_loss=1.828, mean_iou=0.628 (296 s)
+[patch_b_iou_loss seed=1] epoch 25/30: loss 6.451 | cls_loss=1.838, mean_iou=0.660 (370 s)
+[patch_b_iou_loss seed=1] epoch 30/30: loss 6.367 | cls_loss=1.850, mean_iou=0.675 (444 s)
+[patch_b_iou_loss seed=1] evaluate(): {'scattered': 93.2, 'flock': 51.0} | NMS@0.7: {'scattered': 97.8, 'flock': 55.3} | dup@0.3: {'scattered': 0.4855, 'flock': 0.5385} | layers: {'scattered': [89.8, 92.9, 93.2], 'flock': [45.1, 49.7, 51.0]}
+[patch_b_iou_loss seed=2] epoch  1/30: loss 19.961 | cls_loss=0.070, mean_iou=0.031 (15 s)
+[patch_b_iou_loss seed=2] epoch  5/30: loss 8.011 | cls_loss=1.364, mean_iou=0.387 (74 s)
+[patch_b_iou_loss seed=2] epoch 10/30: loss 7.705 | cls_loss=1.868, mean_iou=0.512 (147 s)
+[patch_b_iou_loss seed=2] epoch 15/30: loss 7.158 | cls_loss=1.880, mean_iou=0.576 (221 s)
+[patch_b_iou_loss seed=2] epoch 20/30: loss 6.724 | cls_loss=1.864, mean_iou=0.628 (294 s)
+[patch_b_iou_loss seed=2] epoch 25/30: loss 6.496 | cls_loss=1.859, mean_iou=0.656 (367 s)
+[patch_b_iou_loss seed=2] epoch 30/30: loss 6.407 | cls_loss=1.865, mean_iou=0.670 (440 s)
+[patch_b_iou_loss seed=2] evaluate(): {'scattered': 93.3, 'flock': 48.3} | NMS@0.7: {'scattered': 98.0, 'flock': 52.5} | dup@0.3: {'scattered': 0.4728, 'flock': 0.531} | layers: {'scattered': [89.5, 92.9, 93.3], 'flock': [43.1, 47.2, 48.3]}
+
+[patch_b_iou_loss summary over seeds [0, 1, 2]] scattered=92.4 ± 1.5 (NMS@0.7 98.0), flock=48.9 ± 1.9 (NMS@0.7 53.4), dup@0.3=(sc 0.497, fl 0.529) | Δ vs baseline=(sc +2.9, fl +5.5)
+Saved patch_b_iou_loss figures: ['/content/drive/MyDrive/pr_task7/figures/patch_b_iou_loss_curves_clear.png', '/content/drive/MyDrive/pr_task7/figures/patch_b_iou_loss_curves_vs_baseline.png', '/content/drive/MyDrive/pr_task7/figures/patch_b_iou_loss_vs_baseline_metrics.png', '/content/drive/MyDrive/pr_task7/figures/patch_b_iou_loss_detections_scattered_clear.png', '/content/drive/MyDrive/pr_task7/figures/patch_b_iou_loss_detections_scattered_vs_baseline.png', '/content/drive/MyDrive/pr_task7/figures/patch_b_iou_loss_detections_flock_clear.png', '/content/drive/MyDrive/pr_task7/figures/patch_b_iou_loss_detections_flock_vs_baseline.png']
+
+[patch_b_iou_loss calibration diagnostics (seed=0)]
+  scattered: r=0.752 | primary=0.711 (n=1564), dup=0.490 (n=1782), gap=0.221 | baseline r=0.550, gap=0.217 (0.928 vs 0.711)
+  flock    : r=0.417 | primary=0.515 (n=5026), dup=0.460 (n=5375), gap=0.056 | baseline r=0.161, gap=0.104 (0.899 vs 0.795)
+Saved patch_b_iou_loss calibration figure: /content/drive/MyDrive/pr_task7/figures/patch_b_iou_loss_calibration_diagnostics.png
+
+--- STDERR ---
+INFO: Saved checkpoint and summary for patch_b_iou_loss (seed=0)
+INFO: Saved checkpoint and summary for patch_b_iou_loss (seed=1)
+INFO: Saved checkpoint and summary for patch_b_iou_loss (seed=2)

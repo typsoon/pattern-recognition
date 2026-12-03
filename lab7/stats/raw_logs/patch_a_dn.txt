@@ -1,0 +1,34 @@
+Drive already mounted at /content/drive; to attempt to forcibly remount, call drive.mount("/content/drive", force_remount=True).
+[patch_a_dn seed=0] epoch  1/30: loss 48.652 | matching_loss=24.415, dn_loss=24.237, weighted_dn_loss=24.237, assignment_probe_objects=308.000 (19 s)
+[patch_a_dn seed=0] epoch  5/30: loss 14.678 | matching_loss=8.390, dn_loss=6.288, weighted_dn_loss=6.288, assignment_probe_objects=308.000, assignment_flip_rate=0.643 (88 s)
+[patch_a_dn seed=0] epoch 10/30: loss 10.303 | matching_loss=6.286, dn_loss=4.017, weighted_dn_loss=4.017, assignment_probe_objects=308.000, assignment_flip_rate=0.425 (177 s)
+[patch_a_dn seed=0] epoch 15/30: loss 8.591 | matching_loss=5.510, dn_loss=3.081, weighted_dn_loss=3.081, assignment_probe_objects=308.000, assignment_flip_rate=0.513 (267 s)
+[patch_a_dn seed=0] epoch 20/30: loss 7.635 | matching_loss=5.031, dn_loss=2.604, weighted_dn_loss=2.604, assignment_probe_objects=308.000, assignment_flip_rate=0.338 (356 s)
+[patch_a_dn seed=0] epoch 25/30: loss 7.032 | matching_loss=4.711, dn_loss=2.322, weighted_dn_loss=2.322, assignment_probe_objects=308.000, assignment_flip_rate=0.214 (445 s)
+[patch_a_dn seed=0] epoch 30/30: loss 6.809 | matching_loss=4.583, dn_loss=2.226, weighted_dn_loss=2.226, assignment_probe_objects=308.000, assignment_flip_rate=0.042 (535 s)
+[patch_a_dn seed=0] evaluate(): {'scattered': 76.5, 'flock': 20.4} | NMS@0.7: {'scattered': 92.3, 'flock': 20.5} | dup@0.3: {'scattered': 0.7228, 'flock': 0.3717} | layers: {'scattered': [71.8, 75.7, 76.5], 'flock': [15.7, 19.6, 20.4]}
+[patch_a_dn seed=1] epoch  1/30: loss 47.965 | matching_loss=24.245, dn_loss=23.720, weighted_dn_loss=23.720, assignment_probe_objects=308.000 (18 s)
+[patch_a_dn seed=1] epoch  5/30: loss 15.021 | matching_loss=8.696, dn_loss=6.325, weighted_dn_loss=6.325, assignment_probe_objects=308.000, assignment_flip_rate=0.597 (90 s)
+[patch_a_dn seed=1] epoch 10/30: loss 10.552 | matching_loss=6.338, dn_loss=4.214, weighted_dn_loss=4.214, assignment_probe_objects=308.000, assignment_flip_rate=0.519 (179 s)
+[patch_a_dn seed=1] epoch 15/30: loss 8.620 | matching_loss=5.555, dn_loss=3.065, weighted_dn_loss=3.065, assignment_probe_objects=308.000, assignment_flip_rate=0.532 (269 s)
+[patch_a_dn seed=1] epoch 20/30: loss 7.684 | matching_loss=5.079, dn_loss=2.605, weighted_dn_loss=2.605, assignment_probe_objects=308.000, assignment_flip_rate=0.438 (358 s)
+[patch_a_dn seed=1] epoch 25/30: loss 7.007 | matching_loss=4.736, dn_loss=2.271, weighted_dn_loss=2.271, assignment_probe_objects=308.000, assignment_flip_rate=0.188 (448 s)
+[patch_a_dn seed=1] epoch 30/30: loss 6.777 | matching_loss=4.596, dn_loss=2.181, weighted_dn_loss=2.181, assignment_probe_objects=308.000, assignment_flip_rate=0.042 (537 s)
+[patch_a_dn seed=1] evaluate(): {'scattered': 77.5, 'flock': 17.7} | NMS@0.7: {'scattered': 91.4, 'flock': 17.9} | dup@0.3: {'scattered': 0.7058, 'flock': 0.3685} | layers: {'scattered': [74.6, 75.0, 77.5], 'flock': [16.5, 17.8, 17.7]}
+[patch_a_dn seed=2] epoch  1/30: loss 48.671 | matching_loss=24.281, dn_loss=24.390, weighted_dn_loss=24.390, assignment_probe_objects=308.000 (18 s)
+[patch_a_dn seed=2] epoch  5/30: loss 14.653 | matching_loss=8.434, dn_loss=6.220, weighted_dn_loss=6.220, assignment_probe_objects=308.000, assignment_flip_rate=0.727 (90 s)
+[patch_a_dn seed=2] epoch 10/30: loss 10.380 | matching_loss=6.272, dn_loss=4.107, weighted_dn_loss=4.107, assignment_probe_objects=308.000, assignment_flip_rate=0.659 (179 s)
+[patch_a_dn seed=2] epoch 15/30: loss 8.944 | matching_loss=5.563, dn_loss=3.381, weighted_dn_loss=3.381, assignment_probe_objects=308.000, assignment_flip_rate=0.477 (269 s)
+[patch_a_dn seed=2] epoch 20/30: loss 7.743 | matching_loss=4.963, dn_loss=2.780, weighted_dn_loss=2.780, assignment_probe_objects=308.000, assignment_flip_rate=0.357 (358 s)
+[patch_a_dn seed=2] epoch 25/30: loss 7.122 | matching_loss=4.632, dn_loss=2.490, weighted_dn_loss=2.490, assignment_probe_objects=308.000, assignment_flip_rate=0.218 (448 s)
+[patch_a_dn seed=2] epoch 30/30: loss 6.873 | matching_loss=4.493, dn_loss=2.380, weighted_dn_loss=2.380, assignment_probe_objects=308.000, assignment_flip_rate=0.016 (537 s)
+[patch_a_dn seed=2] evaluate(): {'scattered': 84.4, 'flock': 20.1} | NMS@0.7: {'scattered': 94.5, 'flock': 20.3} | dup@0.3: {'scattered': 0.6426, 'flock': 0.3395} | layers: {'scattered': [84.4, 84.5, 84.4], 'flock': [15.9, 20.2, 20.1]}
+
+[patch_a_dn summary over seeds [0, 1, 2]] scattered=79.5 ± 4.3 (NMS@0.7 92.7), flock=19.4 ± 1.5 (NMS@0.7 19.6), dup@0.3=(sc 0.690, fl 0.360)
+Saved patch_a_dn figures: ['/content/drive/MyDrive/pr_task7/figures/patch_a_dn_curves_clear.png', '/content/drive/MyDrive/pr_task7/figures/patch_a_dn_metrics_clear.png', '/content/drive/MyDrive/pr_task7/figures/patch_a_dn_detections_scattered_clear.png', '/content/drive/MyDrive/pr_task7/figures/patch_a_dn_detections_flock_clear.png']
+
+--- STDERR ---
+INFO: Generated train (6000, 3, 128, 128), test {'scattered': 400, 'flock': 400} (19 s)
+INFO: Saved checkpoint and summary for patch_a_dn (seed=0)
+INFO: Saved checkpoint and summary for patch_a_dn (seed=1)
+INFO: Saved checkpoint and summary for patch_a_dn (seed=2)

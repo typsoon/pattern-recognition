@@ -1,0 +1,39 @@
+Drive already mounted at /content/drive; to attempt to forcibly remount, call drive.mount("/content/drive", force_remount=True).
+[patch_c_spatial_refine seed=0] epoch  1/30: loss 14.496 (16 s)
+[patch_c_spatial_refine seed=0] epoch  5/30: loss 7.849 (78 s)
+[patch_c_spatial_refine seed=0] epoch 10/30: loss 6.073 (156 s)
+[patch_c_spatial_refine seed=0] epoch 15/30: loss 5.353 (233 s)
+[patch_c_spatial_refine seed=0] epoch 20/30: loss 4.815 (311 s)
+[patch_c_spatial_refine seed=0] epoch 25/30: loss 4.511 (388 s)
+[patch_c_spatial_refine seed=0] epoch 30/30: loss 4.394 (466 s)
+[patch_c_spatial_refine seed=0] evaluate(): {'scattered': 97.8, 'flock': 20.1} | NMS@0.7: {'scattered': 98.4, 'flock': 20.3} | dup@0.3: {'scattered': 0.2519, 'flock': 0.246} | layers: {'scattered': [92.9, 96.2, 97.8], 'flock': [18.0, 19.4, 20.1]}
+[patch_c_spatial_refine seed=1] epoch  1/30: loss 14.533 (16 s)
+[patch_c_spatial_refine seed=1] epoch  5/30: loss 7.888 (78 s)
+[patch_c_spatial_refine seed=1] epoch 10/30: loss 6.112 (156 s)
+[patch_c_spatial_refine seed=1] epoch 15/30: loss 5.327 (233 s)
+[patch_c_spatial_refine seed=1] epoch 20/30: loss 4.818 (310 s)
+[patch_c_spatial_refine seed=1] epoch 25/30: loss 4.483 (388 s)
+[patch_c_spatial_refine seed=1] epoch 30/30: loss 4.377 (465 s)
+[patch_c_spatial_refine seed=1] evaluate(): {'scattered': 98.6, 'flock': 21.8} | NMS@0.7: {'scattered': 99.1, 'flock': 21.9} | dup@0.3: {'scattered': 0.2396, 'flock': 0.2452} | layers: {'scattered': [94.2, 96.5, 98.6], 'flock': [19.5, 21.2, 21.8]}
+[patch_c_spatial_refine seed=2] epoch  1/30: loss 14.503 (16 s)
+[patch_c_spatial_refine seed=2] epoch  5/30: loss 7.856 (78 s)
+[patch_c_spatial_refine seed=2] epoch 10/30: loss 6.175 (156 s)
+[patch_c_spatial_refine seed=2] epoch 15/30: loss 5.295 (234 s)
+[patch_c_spatial_refine seed=2] epoch 20/30: loss 4.801 (311 s)
+[patch_c_spatial_refine seed=2] epoch 25/30: loss 4.475 (389 s)
+[patch_c_spatial_refine seed=2] epoch 30/30: loss 4.370 (467 s)
+[patch_c_spatial_refine seed=2] evaluate(): {'scattered': 97.9, 'flock': 22.2} | NMS@0.7: {'scattered': 98.6, 'flock': 22.3} | dup@0.3: {'scattered': 0.2655, 'flock': 0.2696} | layers: {'scattered': [92.8, 96.3, 97.9], 'flock': [18.8, 20.9, 22.2]}
+
+[patch_c_spatial_refine summary over seeds [0, 1, 2]] scattered=98.1 ± 0.4 (NMS@0.7 98.7), flock=21.4 ± 1.1 (NMS@0.7 21.5), dup@0.3=(sc 0.252, fl 0.254) | Δ vs baseline=(sc +8.2, fl -22.3)
+Saved patch_c_spatial_refine figures: ['/content/drive/MyDrive/pr_task7/figures/patch_c_spatial_refine_curves_clear.png', '/content/drive/MyDrive/pr_task7/figures/patch_c_spatial_refine_curves_vs_baseline.png', '/content/drive/MyDrive/pr_task7/figures/patch_c_spatial_refine_vs_baseline_metrics.png', '/content/drive/MyDrive/pr_task7/figures/patch_c_spatial_refine_detections_scattered_clear.png', '/content/drive/MyDrive/pr_task7/figures/patch_c_spatial_refine_detections_scattered_vs_baseline.png', '/content/drive/MyDrive/pr_task7/figures/patch_c_spatial_refine_detections_flock_clear.png', '/content/drive/MyDrive/pr_task7/figures/patch_c_spatial_refine_detections_flock_vs_baseline.png']
+
+[patch_c_spatial_refine spatial anchor diagnostics (seed=0)]
+  Initial anchors : nn_dist=0.125, max_iou=0.091, size=19.2x19.2 px
+  Learned anchors : nn_dist=0.120, max_iou=0.103, size=19.0±0.3 x 19.0±0.3 px
+  Refinement |Δpx|: scattered=[9.602, 2.283, 0.25], flock=[17.608, 0.298, 0.081]
+Saved patch_c_spatial_refine anchor diagnostic figure: /content/drive/MyDrive/pr_task7/figures/patch_c_spatial_refine_anchor_dispersion.png
+
+--- STDERR ---
+INFO: Saved checkpoint and summary for patch_c_spatial_refine (seed=0)
+INFO: Saved checkpoint and summary for patch_c_spatial_refine (seed=1)
+INFO: Saved checkpoint and summary for patch_c_spatial_refine (seed=2)

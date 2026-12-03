@@ -1,0 +1,36 @@
+Drive already mounted at /content/drive; to attempt to forcibly remount, call drive.mount("/content/drive", force_remount=True).
+[baseline seed=0] epoch  1/30: loss 23.855 (16 s)
+[baseline seed=0] epoch  5/30: loss 7.175 (75 s)
+[baseline seed=0] epoch 10/30: loss 5.387 (150 s)
+[baseline seed=0] epoch 15/30: loss 4.573 (224 s)
+[baseline seed=0] epoch 20/30: loss 4.008 (298 s)
+[baseline seed=0] epoch 25/30: loss 3.673 (372 s)
+[baseline seed=0] epoch 30/30: loss 3.531 (446 s)
+[part1_flip seed=0] epoch  1/30: loss 23.856 | scattered_mAP=0.100, scattered_mAP_nms07=0.100, scattered_dup_rate=0.431, flock_mAP=0.000, flock_mAP_nms07=0.000, flock_dup_rate=0.000 (15 s)
+[part1_flip seed=0] epoch  5/30: loss 7.370 | flip_rate_all=0.821, flip_rate_scattered=0.699, flip_rate_flock=0.850, scattered_mAP=10.600, scattered_mAP_nms07=10.900, scattered_dup_rate=0.557, flock_mAP=2.800, flock_mAP_nms07=2.800, flock_dup_rate=0.053 (81 s)
+[part1_flip seed=0] epoch 10/30: loss 5.396 | flip_rate_all=0.621, flip_rate_scattered=0.634, flip_rate_flock=0.618, scattered_mAP=51.800, scattered_mAP_nms07=71.000, scattered_dup_rate=0.811, flock_mAP=10.900, flock_mAP_nms07=11.000, flock_dup_rate=0.241 (164 s)
+[part1_flip seed=0] epoch 15/30: loss 4.650 | flip_rate_all=0.664, flip_rate_scattered=0.634, flip_rate_flock=0.671, scattered_mAP=70.100, scattered_mAP_nms07=94.400, scattered_dup_rate=0.702, flock_mAP=20.900, flock_mAP_nms07=21.200, flock_dup_rate=0.433 (247 s)
+[part1_flip seed=0] epoch 20/30: loss 4.032 | flip_rate_all=0.471, flip_rate_scattered=0.480, flip_rate_flock=0.469, scattered_mAP=82.100, scattered_mAP_nms07=98.100, scattered_dup_rate=0.627, flock_mAP=34.000, flock_mAP_nms07=35.600, flock_dup_rate=0.485 (328 s)
+[part1_flip seed=0] epoch 25/30: loss 3.660 | flip_rate_all=0.217, flip_rate_scattered=0.195, flip_rate_flock=0.222, scattered_mAP=85.700, scattered_mAP_nms07=98.700, scattered_dup_rate=0.594, flock_mAP=42.300, flock_mAP_nms07=45.000, flock_dup_rate=0.506 (409 s)
+[part1_flip seed=0] epoch 30/30: loss 3.545 | flip_rate_all=0.021, flip_rate_scattered=0.016, flip_rate_flock=0.022, scattered_mAP=88.800, scattered_mAP_nms07=98.600, scattered_dup_rate=0.553, flock_mAP=44.800, flock_mAP_nms07=47.600, flock_dup_rate=0.508 (490 s)
+
+========================================================================
+TASK 7 PART 1 — FAILURE MODE DIAGNOSTICS (baseline seed=0)
+========================================================================
+[1] Query overlap: scattered multi-query objs=83.5%, dup@0.3=0.542, co-firing dist=17.1px (vs all=48.0px) | scores primary=0.935 vs dup=0.704
+    flock multi-query objs=60.9%, dup@0.3=0.499, scores primary=0.903 vs dup=0.798
+[2] Layer-by-layer suppression (scattered / flock):
+    L1: sc mAP=91.7 (NMS 98.3, dups/obj=1.081) | fl mAP=42.2 (dups/obj=0.659) | SA_ent=0.958, CA_cos dup=0.729 vs other=0.065
+    L2: sc mAP=91.6 (NMS 98.8, dups/obj=1.154) | fl mAP=45.4 (dups/obj=0.844) | SA_ent=0.990, CA_cos dup=0.904 vs other=0.091
+    L3: sc mAP=91.6 (NMS 99.0, dups/obj=1.176) | fl mAP=44.9 (dups/obj=0.835) | SA_ent=0.987, CA_cos dup=0.979 vs other=0.264
+[3] Starvation (no_object_weight=0.1 on 64 probe imgs): pos grad=1.72e-4 (631 slots), dup grad=1.38e-4 (552 slots), ratio=1.24x (vs 0.12x at w=1.0)
+    Hungarian flip rate: ep2=94.0% -> ep16=64.2% -> ep30=2.1%
+[4] Scale vs fundamental: 6-11 px (Flock): recall=83.9%, dup_hit=60.9% | 14-22 px (Medium): recall=98.6%, dup_hit=89.7% | 22-36 px (Large): recall=100.0%, dup_hit=80.1%
+========================================================================
+
+Saved Part 1 report: /content/drive/MyDrive/pr_task7/part1_diagnostics.json
+Saved Part 1 figures: ['/content/drive/MyDrive/pr_task7/figures/part1_query_specialization.png', '/content/drive/MyDrive/pr_task7/figures/part1_layer_suppression.png', '/content/drive/MyDrive/pr_task7/figures/part1_matching_and_starvation.png', '/content/drive/MyDrive/pr_task7/figures/part1_scale_vs_fundamental.png']
+
+--- STDERR ---
+INFO: Loaded cached datasets from /tmp/lab7_detr_datasets_seed0_1_2.pt (2.0 s)
+INFO: Saved checkpoint and summary for baseline (seed=0)

@@ -1,0 +1,820 @@
+{
+  "notebook": "C:\\Users\\VitaliiAcerNitro\\Documents\\Programming\\UJ\\pattern-recognition\\lab7\\lab7_colab_runner.ipynb",
+  "variants": [
+    {
+      "variant": "baseline",
+      "n_seeds": 3,
+      "seeds": [
+        0,
+        1,
+        2
+      ],
+      "scattered_mAP_mean": 89.93,
+      "scattered_mAP_sd": 1.42,
+      "flock_mAP_mean": 43.67,
+      "flock_mAP_sd": 2.56,
+      "scattered_nms07_mean": 98.43,
+      "scattered_nms07_sd": 0.25,
+      "flock_nms07_mean": 46.2,
+      "flock_nms07_sd": 2.95,
+      "scattered_nms_gap": 8.5,
+      "flock_nms_gap": 2.53,
+      "scattered_dup_mean": 0.5354,
+      "scattered_dup_sd": 0.0304,
+      "flock_dup_mean": 0.4974,
+      "flock_dup_sd": 0.0051,
+      "train_time_mean_sec": 448.3,
+      "train_time_sd_sec": 1.2,
+      "scattered_layer_means": [
+        90.4,
+        90.4,
+        89.9
+      ],
+      "flock_layer_means": [
+        43.4,
+        44.4,
+        43.7
+      ],
+      "delta_scattered_mAP": 0.0,
+      "delta_flock_mAP": 0.0
+    },
+    {
+      "variant": "patch_a_dn",
+      "n_seeds": 3,
+      "seeds": [
+        0,
+        1,
+        2
+      ],
+      "scattered_mAP_mean": 79.47,
+      "scattered_mAP_sd": 4.3,
+      "flock_mAP_mean": 19.4,
+      "flock_mAP_sd": 1.48,
+      "scattered_nms07_mean": 92.73,
+      "scattered_nms07_sd": 1.59,
+      "flock_nms07_mean": 19.57,
+      "flock_nms07_sd": 1.45,
+      "scattered_nms_gap": 13.27,
+      "flock_nms_gap": 0.17,
+      "scattered_dup_mean": 0.6904,
+      "scattered_dup_sd": 0.0423,
+      "flock_dup_mean": 0.3599,
+      "flock_dup_sd": 0.0177,
+      "train_time_mean_sec": 536.3,
+      "train_time_sd_sec": 1.2,
+      "scattered_layer_means": [
+        76.9,
+        78.4,
+        79.5
+      ],
+      "flock_layer_means": [
+        16.0,
+        19.2,
+        19.4
+      ],
+      "delta_scattered_mAP": -10.46,
+      "delta_flock_mAP": -24.27
+    },
+    {
+      "variant": "patch_b_iou_loss",
+      "n_seeds": 3,
+      "seeds": [
+        0,
+        1,
+        2
+      ],
+      "scattered_mAP_mean": 92.37,
+      "scattered_mAP_sd": 1.53,
+      "flock_mAP_mean": 48.87,
+      "flock_mAP_sd": 1.91,
+      "scattered_nms07_mean": 97.97,
+      "scattered_nms07_sd": 0.15,
+      "flock_nms07_mean": 53.4,
+      "flock_nms07_sd": 1.65,
+      "scattered_nms_gap": 5.6,
+      "flock_nms_gap": 4.53,
+      "scattered_dup_mean": 0.497,
+      "scattered_dup_sd": 0.0315,
+      "flock_dup_mean": 0.5288,
+      "flock_dup_sd": 0.011,
+      "train_time_mean_sec": 440.3,
+      "train_time_sd_sec": 3.5,
+      "scattered_layer_means": [
+        89.6,
+        92.1,
+        92.4
+      ],
+      "flock_layer_means": [
+        42.8,
+        47.8,
+        48.9
+      ],
+      "delta_scattered_mAP": 2.44,
+      "delta_flock_mAP": 5.2
+    },
+    {
+      "variant": "patch_c_spatial_refine",
+      "n_seeds": 3,
+      "seeds": [
+        0,
+        1,
+        2
+      ],
+      "scattered_mAP_mean": 98.1,
+      "scattered_mAP_sd": 0.44,
+      "flock_mAP_mean": 21.37,
+      "flock_mAP_sd": 1.12,
+      "scattered_nms07_mean": 98.7,
+      "scattered_nms07_sd": 0.36,
+      "flock_nms07_mean": 21.5,
+      "flock_nms07_sd": 1.06,
+      "scattered_nms_gap": 0.6,
+      "flock_nms_gap": 0.13,
+      "scattered_dup_mean": 0.2523,
+      "scattered_dup_sd": 0.013,
+      "flock_dup_mean": 0.2536,
+      "flock_dup_sd": 0.0139,
+      "train_time_mean_sec": 466.0,
+      "train_time_sd_sec": 1.0,
+      "scattered_layer_means": [
+        93.3,
+        96.3,
+        98.1
+      ],
+      "flock_layer_means": [
+        18.8,
+        20.5,
+        21.4
+      ],
+      "delta_scattered_mAP": 8.17,
+      "delta_flock_mAP": -22.3
+    }
+  ],
+  "per_seed": [
+    {
+      "variant": "baseline",
+      "seed": 0,
+      "epochs": 30,
+      "train_time_sec": 447.0,
+      "final_loss": 3.512,
+      "scattered_mAP": 90.9,
+      "flock_mAP": 46.1,
+      "scattered_mAP_nms07": 98.7,
+      "flock_mAP_nms07": 49.1,
+      "scattered_nms_gap": 7.8,
+      "flock_nms_gap": 3.0,
+      "scattered_dup_rate": 0.5429,
+      "flock_dup_rate": 0.5017,
+      "scattered_layers": [
+        91.7,
+        91.3,
+        90.9
+      ],
+      "flock_layers": [
+        45.2,
+        47.3,
+        46.1
+      ]
+    },
+    {
+      "variant": "baseline",
+      "seed": 1,
+      "epochs": 30,
+      "train_time_sec": 449.0,
+      "final_loss": 3.623,
+      "scattered_mAP": 88.3,
+      "flock_mAP": 41.0,
+      "scattered_mAP_nms07": 98.2,
+      "flock_mAP_nms07": 43.2,
+      "scattered_nms_gap": 9.9,
+      "flock_nms_gap": 2.2,
+      "scattered_dup_rate": 0.5614,
+      "flock_dup_rate": 0.4987,
+      "scattered_layers": [
+        88.3,
+        88.8,
+        88.3
+      ],
+      "flock_layers": [
+        42.1,
+        41.6,
+        41.0
+      ]
+    },
+    {
+      "variant": "baseline",
+      "seed": 2,
+      "epochs": 30,
+      "train_time_sec": 449.0,
+      "final_loss": 3.536,
+      "scattered_mAP": 90.6,
+      "flock_mAP": 43.9,
+      "scattered_mAP_nms07": 98.4,
+      "flock_mAP_nms07": 46.3,
+      "scattered_nms_gap": 7.8,
+      "flock_nms_gap": 2.4,
+      "scattered_dup_rate": 0.502,
+      "flock_dup_rate": 0.4918,
+      "scattered_layers": [
+        91.3,
+        91.2,
+        90.6
+      ],
+      "flock_layers": [
+        42.8,
+        44.3,
+        43.9
+      ]
+    },
+    {
+      "variant": "patch_a_dn",
+      "seed": 0,
+      "epochs": 30,
+      "train_time_sec": 535.0,
+      "final_loss": 6.809,
+      "scattered_mAP": 76.5,
+      "flock_mAP": 20.4,
+      "scattered_mAP_nms07": 92.3,
+      "flock_mAP_nms07": 20.5,
+      "scattered_nms_gap": 15.8,
+      "flock_nms_gap": 0.1,
+      "scattered_dup_rate": 0.7228,
+      "flock_dup_rate": 0.3717,
+      "scattered_layers": [
+        71.8,
+        75.7,
+        76.5
+      ],
+      "flock_layers": [
+        15.7,
+        19.6,
+        20.4
+      ]
+    },
+    {
+      "variant": "patch_a_dn",
+      "seed": 1,
+      "epochs": 30,
+      "train_time_sec": 537.0,
+      "final_loss": 6.777,
+      "scattered_mAP": 77.5,
+      "flock_mAP": 17.7,
+      "scattered_mAP_nms07": 91.4,
+      "flock_mAP_nms07": 17.9,
+      "scattered_nms_gap": 13.9,
+      "flock_nms_gap": 0.2,
+      "scattered_dup_rate": 0.7058,
+      "flock_dup_rate": 0.3685,
+      "scattered_layers": [
+        74.6,
+        75.0,
+        77.5
+      ],
+      "flock_layers": [
+        16.5,
+        17.8,
+        17.7
+      ]
+    },
+    {
+      "variant": "patch_a_dn",
+      "seed": 2,
+      "epochs": 30,
+      "train_time_sec": 537.0,
+      "final_loss": 6.873,
+      "scattered_mAP": 84.4,
+      "flock_mAP": 20.1,
+      "scattered_mAP_nms07": 94.5,
+      "flock_mAP_nms07": 20.3,
+      "scattered_nms_gap": 10.1,
+      "flock_nms_gap": 0.2,
+      "scattered_dup_rate": 0.6426,
+      "flock_dup_rate": 0.3395,
+      "scattered_layers": [
+        84.4,
+        84.5,
+        84.4
+      ],
+      "flock_layers": [
+        15.9,
+        20.2,
+        20.1
+      ]
+    },
+    {
+      "variant": "patch_b_iou_loss",
+      "seed": 0,
+      "epochs": 30,
+      "train_time_sec": 437.0,
+      "final_loss": 6.362,
+      "scattered_mAP": 90.6,
+      "flock_mAP": 47.3,
+      "scattered_mAP_nms07": 98.1,
+      "flock_mAP_nms07": 52.4,
+      "scattered_nms_gap": 7.5,
+      "flock_nms_gap": 5.1,
+      "scattered_dup_rate": 0.5326,
+      "flock_dup_rate": 0.5168,
+      "scattered_layers": [
+        89.6,
+        90.6,
+        90.6
+      ],
+      "flock_layers": [
+        40.2,
+        46.6,
+        47.3
+      ]
+    },
+    {
+      "variant": "patch_b_iou_loss",
+      "seed": 1,
+      "epochs": 30,
+      "train_time_sec": 444.0,
+      "final_loss": 6.367,
+      "scattered_mAP": 93.2,
+      "flock_mAP": 51.0,
+      "scattered_mAP_nms07": 97.8,
+      "flock_mAP_nms07": 55.3,
+      "scattered_nms_gap": 4.6,
+      "flock_nms_gap": 4.3,
+      "scattered_dup_rate": 0.4855,
+      "flock_dup_rate": 0.5385,
+      "scattered_layers": [
+        89.8,
+        92.9,
+        93.2
+      ],
+      "flock_layers": [
+        45.1,
+        49.7,
+        51.0
+      ]
+    },
+    {
+      "variant": "patch_b_iou_loss",
+      "seed": 2,
+      "epochs": 30,
+      "train_time_sec": 440.0,
+      "final_loss": 6.407,
+      "scattered_mAP": 93.3,
+      "flock_mAP": 48.3,
+      "scattered_mAP_nms07": 98.0,
+      "flock_mAP_nms07": 52.5,
+      "scattered_nms_gap": 4.7,
+      "flock_nms_gap": 4.2,
+      "scattered_dup_rate": 0.4728,
+      "flock_dup_rate": 0.531,
+      "scattered_layers": [
+        89.5,
+        92.9,
+        93.3
+      ],
+      "flock_layers": [
+        43.1,
+        47.2,
+        48.3
+      ]
+    },
+    {
+      "variant": "patch_c_spatial_refine",
+      "seed": 0,
+      "epochs": 30,
+      "train_time_sec": 466.0,
+      "final_loss": 4.394,
+      "scattered_mAP": 97.8,
+      "flock_mAP": 20.1,
+      "scattered_mAP_nms07": 98.4,
+      "flock_mAP_nms07": 20.3,
+      "scattered_nms_gap": 0.6,
+      "flock_nms_gap": 0.2,
+      "scattered_dup_rate": 0.2519,
+      "flock_dup_rate": 0.246,
+      "scattered_layers": [
+        92.9,
+        96.2,
+        97.8
+      ],
+      "flock_layers": [
+        18.0,
+        19.4,
+        20.1
+      ]
+    },
+    {
+      "variant": "patch_c_spatial_refine",
+      "seed": 1,
+      "epochs": 30,
+      "train_time_sec": 465.0,
+      "final_loss": 4.377,
+      "scattered_mAP": 98.6,
+      "flock_mAP": 21.8,
+      "scattered_mAP_nms07": 99.1,
+      "flock_mAP_nms07": 21.9,
+      "scattered_nms_gap": 0.5,
+      "flock_nms_gap": 0.1,
+      "scattered_dup_rate": 0.2396,
+      "flock_dup_rate": 0.2452,
+      "scattered_layers": [
+        94.2,
+        96.5,
+        98.6
+      ],
+      "flock_layers": [
+        19.5,
+        21.2,
+        21.8
+      ]
+    },
+    {
+      "variant": "patch_c_spatial_refine",
+      "seed": 2,
+      "epochs": 30,
+      "train_time_sec": 467.0,
+      "final_loss": 4.37,
+      "scattered_mAP": 97.9,
+      "flock_mAP": 22.2,
+      "scattered_mAP_nms07": 98.6,
+      "flock_mAP_nms07": 22.3,
+      "scattered_nms_gap": 0.7,
+      "flock_nms_gap": 0.1,
+      "scattered_dup_rate": 0.2655,
+      "flock_dup_rate": 0.2696,
+      "scattered_layers": [
+        92.8,
+        96.3,
+        97.9
+      ],
+      "flock_layers": [
+        18.8,
+        20.9,
+        22.2
+      ]
+    }
+  ],
+  "part1_diagnostics": {
+    "raw_block": "========================================================================\nTASK 7 PART 1 — FAILURE MODE DIAGNOSTICS (baseline seed=0)\n========================================================================\n[1] Query overlap: scattered multi-query objs=83.5%, dup@0.3=0.542, co-firing dist=17.1px (vs all=48.0px) | scores primary=0.935 vs dup=0.704\n    flock multi-query objs=60.9%, dup@0.3=0.499, scores primary=0.903 vs dup=0.798\n[2] Layer-by-layer suppression (scattered / flock):\n    L1: sc mAP=91.7 (NMS 98.3, dups/obj=1.081) | fl mAP=42.2 (dups/obj=0.659) | SA_ent=0.958, CA_cos dup=0.729 vs other=0.065\n    L2: sc mAP=91.6 (NMS 98.8, dups/obj=1.154) | fl mAP=45.4 (dups/obj=0.844) | SA_ent=0.990, CA_cos dup=0.904 vs other=0.091\n    L3: sc mAP=91.6 (NMS 99.0, dups/obj=1.176) | fl mAP=44.9 (dups/obj=0.835) | SA_ent=0.987, CA_cos dup=0.979 vs other=0.264\n[3] Starvation (no_object_weight=0.1 on 64 probe imgs): pos grad=1.72e-4 (631 slots), dup grad=1.38e-4 (552 slots), ratio=1.24x (vs 0.12x at w=1.0)\n    Hungarian flip rate: ep2=94.0% -> ep16=64.2% -> ep30=2.1%\n[4] Scale vs fundamental: 6-11 px (Flock): recall=83.9%, dup_hit=60.9% | 14-22 px (Medium): recall=98.6%, dup_hit=89.7% | 22-36 px (Large): recall=100.0%, dup_hit=80.1%\n========================================================================",
+    "layers": [
+      {
+        "layer": 1,
+        "sc_mAP": 91.7,
+        "sc_nms": 98.3,
+        "sc_dups_per_obj": 1.081,
+        "fl_mAP": 42.2,
+        "fl_dups_per_obj": 0.659,
+        "sa_entropy": 0.958,
+        "ca_cos_dup": 0.729,
+        "ca_cos_other": 0.065
+      },
+      {
+        "layer": 2,
+        "sc_mAP": 91.6,
+        "sc_nms": 98.8,
+        "sc_dups_per_obj": 1.154,
+        "fl_mAP": 45.4,
+        "fl_dups_per_obj": 0.844,
+        "sa_entropy": 0.99,
+        "ca_cos_dup": 0.904,
+        "ca_cos_other": 0.091
+      },
+      {
+        "layer": 3,
+        "sc_mAP": 91.6,
+        "sc_nms": 99.0,
+        "sc_dups_per_obj": 1.176,
+        "fl_mAP": 44.9,
+        "fl_dups_per_obj": 0.835,
+        "sa_entropy": 0.987,
+        "ca_cos_dup": 0.979,
+        "ca_cos_other": 0.264
+      }
+    ],
+    "size_bins": [
+      {
+        "bin": "6-11 px (Flock)",
+        "recall_pct": 83.9,
+        "dup_hit_pct": 60.9
+      },
+      {
+        "bin": "14-22 px (Medium)",
+        "recall_pct": 98.6,
+        "dup_hit_pct": 89.7
+      },
+      {
+        "bin": "22-36 px (Large)",
+        "recall_pct": 100.0,
+        "dup_hit_pct": 80.1
+      }
+    ],
+    "scattered_query_overlap": {
+      "multi_query_obj_pct": 83.5,
+      "dup_at_03": 0.542,
+      "cofiring_dist_px": 17.1,
+      "all_pair_dist_px": 48.0,
+      "primary_mean_score": 0.935,
+      "duplicate_mean_score": 0.704
+    },
+    "flock_query_overlap": {
+      "multi_query_obj_pct": 60.9,
+      "dup_at_03": 0.499,
+      "primary_mean_score": 0.903,
+      "duplicate_mean_score": 0.798
+    },
+    "starvation": {
+      "probe_images": 64,
+      "pos_grad_norm_w01": 0.000172,
+      "pos_slots": 631,
+      "dup_grad_norm_w01": 0.000138,
+      "dup_slots": 552,
+      "ratio_w01": 1.24,
+      "ratio_w10": 0.12
+    },
+    "flip_milestones": {
+      "start_epoch": 2,
+      "start_pct": 94.0,
+      "mid_epoch": 16,
+      "mid_pct": 64.2,
+      "end_epoch": 30,
+      "end_pct": 2.1
+    }
+  },
+  "patch_a_flips": [
+    {
+      "epoch": 1,
+      "n_seeds": 3,
+      "loss_mean": 48.429,
+      "matching_loss_mean": 24.314,
+      "dn_loss_mean": 24.116,
+      "flip_rate_mean": null
+    },
+    {
+      "epoch": 5,
+      "n_seeds": 3,
+      "loss_mean": 14.784,
+      "matching_loss_mean": 8.507,
+      "dn_loss_mean": 6.278,
+      "flip_rate_mean": 0.6557
+    },
+    {
+      "epoch": 10,
+      "n_seeds": 3,
+      "loss_mean": 10.412,
+      "matching_loss_mean": 6.299,
+      "dn_loss_mean": 4.113,
+      "flip_rate_mean": 0.5343
+    },
+    {
+      "epoch": 15,
+      "n_seeds": 3,
+      "loss_mean": 8.718,
+      "matching_loss_mean": 5.543,
+      "dn_loss_mean": 3.176,
+      "flip_rate_mean": 0.5073
+    },
+    {
+      "epoch": 20,
+      "n_seeds": 3,
+      "loss_mean": 7.687,
+      "matching_loss_mean": 5.024,
+      "dn_loss_mean": 2.663,
+      "flip_rate_mean": 0.3777
+    },
+    {
+      "epoch": 25,
+      "n_seeds": 3,
+      "loss_mean": 7.054,
+      "matching_loss_mean": 4.693,
+      "dn_loss_mean": 2.361,
+      "flip_rate_mean": 0.2067
+    },
+    {
+      "epoch": 30,
+      "n_seeds": 3,
+      "loss_mean": 6.82,
+      "matching_loss_mean": 4.557,
+      "dn_loss_mean": 2.262,
+      "flip_rate_mean": 0.0333
+    }
+  ],
+  "patch_b_calibration": {
+    "scattered": {
+      "pearson_r": 0.752,
+      "primary_mean": 0.711,
+      "n_primary": 1564,
+      "dup_mean": 0.49,
+      "n_dup": 1782,
+      "score_gap": 0.221,
+      "baseline_r": 0.55,
+      "baseline_gap": 0.217,
+      "baseline_primary": 0.928,
+      "baseline_dup": 0.711
+    },
+    "flock": {
+      "pearson_r": 0.417,
+      "primary_mean": 0.515,
+      "n_primary": 5026,
+      "dup_mean": 0.46,
+      "n_dup": 5375,
+      "score_gap": 0.056,
+      "baseline_r": 0.161,
+      "baseline_gap": 0.104,
+      "baseline_primary": 0.899,
+      "baseline_dup": 0.795
+    }
+  },
+  "patch_c_anchors": {
+    "initial_anchors": {
+      "nn_dist": 0.125,
+      "max_iou": 0.091,
+      "size_px": "19.2x19.2 px"
+    },
+    "learned_anchors": {
+      "nn_dist": 0.12,
+      "max_iou": 0.103,
+      "size_px": "19.0±0.3 x 19.0±0.3 px"
+    },
+    "refinement_delta_px": {
+      "scattered": [
+        9.602,
+        2.283,
+        0.25
+      ],
+      "flock": [
+        17.608,
+        0.298,
+        0.081
+      ]
+    }
+  },
+  "training_curves_count": 98,
+  "plots": [
+    {
+      "filename": "baseline_curves_clear.png",
+      "source_cell": "baseline",
+      "figure_desc": "<Figure size 520x420 with 1 Axes>",
+      "size_bytes": 23588
+    },
+    {
+      "filename": "baseline_metrics_clear.png",
+      "source_cell": "baseline",
+      "figure_desc": "<Figure size 1600x480 with 3 Axes>",
+      "size_bytes": 61005
+    },
+    {
+      "filename": "baseline_detections_scattered_clear.png",
+      "source_cell": "baseline",
+      "figure_desc": "<Figure size 1560x440 with 4 Axes>",
+      "size_bytes": 643904
+    },
+    {
+      "filename": "baseline_detections_flock_clear.png",
+      "source_cell": "baseline",
+      "figure_desc": "<Figure size 1560x440 with 4 Axes>",
+      "size_bytes": 743284
+    },
+    {
+      "filename": "part1_query_specialization.png",
+      "source_cell": "part1_diagnostics",
+      "figure_desc": "<Figure size 1620x490 with 4 Axes>",
+      "size_bytes": 122058
+    },
+    {
+      "filename": "part1_layer_suppression.png",
+      "source_cell": "part1_diagnostics",
+      "figure_desc": "<Figure size 1620x540 with 3 Axes>",
+      "size_bytes": 95341
+    },
+    {
+      "filename": "part1_matching_and_starvation.png",
+      "source_cell": "part1_diagnostics",
+      "figure_desc": "<Figure size 1620x520 with 3 Axes>",
+      "size_bytes": 118915
+    },
+    {
+      "filename": "part1_scale_vs_fundamental.png",
+      "source_cell": "part1_diagnostics",
+      "figure_desc": "<Figure size 1620x520 with 3 Axes>",
+      "size_bytes": 59187
+    },
+    {
+      "filename": "patch_a_dn_curves_clear.png",
+      "source_cell": "patch_a_dn",
+      "figure_desc": "<Figure size 2600x420 with 5 Axes>",
+      "size_bytes": 80345
+    },
+    {
+      "filename": "patch_a_dn_metrics_clear.png",
+      "source_cell": "patch_a_dn",
+      "figure_desc": "<Figure size 1600x480 with 3 Axes>",
+      "size_bytes": 62318
+    },
+    {
+      "filename": "patch_a_dn_detections_scattered_clear.png",
+      "source_cell": "patch_a_dn",
+      "figure_desc": "<Figure size 1560x440 with 4 Axes>",
+      "size_bytes": 643270
+    },
+    {
+      "filename": "patch_a_dn_detections_flock_clear.png",
+      "source_cell": "patch_a_dn",
+      "figure_desc": "<Figure size 1560x440 with 4 Axes>",
+      "size_bytes": 765165
+    },
+    {
+      "filename": "patch_b_iou_loss_curves_clear.png",
+      "source_cell": "patch_b_iou_loss",
+      "figure_desc": "<Figure size 1560x420 with 3 Axes>",
+      "size_bytes": 58060
+    },
+    {
+      "filename": "patch_b_iou_loss_curves_vs_baseline.png",
+      "source_cell": "patch_b_iou_loss",
+      "figure_desc": "<Figure size 1560x420 with 3 Axes>",
+      "size_bytes": 64003
+    },
+    {
+      "filename": "patch_b_iou_loss_vs_baseline_metrics.png",
+      "source_cell": "patch_b_iou_loss",
+      "figure_desc": "<Figure size 1600x480 with 3 Axes>",
+      "size_bytes": 79110
+    },
+    {
+      "filename": "patch_b_iou_loss_detections_scattered_clear.png",
+      "source_cell": "patch_b_iou_loss",
+      "figure_desc": "<Figure size 1560x440 with 4 Axes>",
+      "size_bytes": 643443
+    },
+    {
+      "filename": "patch_b_iou_loss_detections_scattered_vs_baseline.png",
+      "source_cell": "patch_b_iou_loss",
+      "figure_desc": "<Figure size 1560x800 with 8 Axes>",
+      "size_bytes": 1318268
+    },
+    {
+      "filename": "patch_b_iou_loss_detections_flock_clear.png",
+      "source_cell": "patch_b_iou_loss",
+      "figure_desc": "<Figure size 1560x440 with 4 Axes>",
+      "size_bytes": 743721
+    },
+    {
+      "filename": "patch_b_iou_loss_detections_flock_vs_baseline.png",
+      "source_cell": "patch_b_iou_loss",
+      "figure_desc": "<Figure size 1560x800 with 8 Axes>",
+      "size_bytes": 1522549
+    },
+    {
+      "filename": "patch_b_iou_loss_calibration_diagnostics.png",
+      "source_cell": "patch_b_iou_loss",
+      "figure_desc": "<Figure size 1320x880 with 4 Axes>",
+      "size_bytes": 330067
+    },
+    {
+      "filename": "patch_c_spatial_refine_curves_clear.png",
+      "source_cell": "patch_c_spatial_refine",
+      "figure_desc": "<Figure size 520x420 with 1 Axes>",
+      "size_bytes": 28806
+    },
+    {
+      "filename": "patch_c_spatial_refine_curves_vs_baseline.png",
+      "source_cell": "patch_c_spatial_refine",
+      "figure_desc": "<Figure size 520x420 with 1 Axes>",
+      "size_bytes": 35100
+    },
+    {
+      "filename": "patch_c_spatial_refine_vs_baseline_metrics.png",
+      "source_cell": "patch_c_spatial_refine",
+      "figure_desc": "<Figure size 1600x480 with 3 Axes>",
+      "size_bytes": 78827
+    },
+    {
+      "filename": "patch_c_spatial_refine_detections_scattered_clear.png",
+      "source_cell": "patch_c_spatial_refine",
+      "figure_desc": "<Figure size 1560x440 with 4 Axes>",
+      "size_bytes": 653631
+    },
+    {
+      "filename": "patch_c_spatial_refine_detections_scattered_vs_baseline.png",
+      "source_cell": "patch_c_spatial_refine",
+      "figure_desc": "<Figure size 1560x800 with 8 Axes>",
+      "size_bytes": 1327049
+    },
+    {
+      "filename": "patch_c_spatial_refine_detections_flock_clear.png",
+      "source_cell": "patch_c_spatial_refine",
+      "figure_desc": "<Figure size 1560x440 with 4 Axes>",
+      "size_bytes": 767249
+    },
+    {
+      "filename": "patch_c_spatial_refine_detections_flock_vs_baseline.png",
+      "source_cell": "patch_c_spatial_refine",
+      "figure_desc": "<Figure size 1560x800 with 8 Axes>",
+      "size_bytes": 1546217
+    },
+    {
+      "filename": "patch_c_spatial_refine_anchor_dispersion.png",
+      "source_cell": "patch_c_spatial_refine",
+      "figure_desc": "<Figure size 1500x480 with 3 Axes>",
+      "size_bytes": 69465
+    }
+  ]
+}
