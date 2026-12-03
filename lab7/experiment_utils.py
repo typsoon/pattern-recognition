@@ -1,21 +1,22 @@
-"""CPU-safe reproducibility, Drive output paths, logging, and summary I/O for Task 7."""
+"""CPU-safe reproducibility, Drive output paths, logging, checkpointing, and summary I/O."""
 
 from __future__ import annotations
 
 import argparse
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
+from datetime import datetime, timezone
 import json
+import logging
 import os
+from pathlib import Path
 import random
 import statistics
 import sys
-import tempfile
-from contextlib import contextmanager
-from datetime import datetime, timezone
-from pathlib import Path
 
 import numpy as np
 import torch
+import torch.nn as nn
 
 DEFAULT_OUTPUT_DIR = Path("/content/drive/MyDrive/pr_task7")
 REQUIRED_SUMMARY_KEYS = (
@@ -36,21 +37,12 @@ def add_output_arguments(
     default_seeds: tuple = (0, 1, 2),
     default_epochs: int = 30,
 ) -> argparse.ArgumentParser:
-    """Register standard CLI arguments shared by all Task 7 experiment scripts.
-
-    Args:
-        parser: Argument parser instance to populate in place.
-        default_seeds: Default random seed sequence.
-        default_epochs: Default number of training epochs.
-
-    Returns:
-        The same parser with standard output, seed, epoch, and retrain flags registered.
-    """
+    """Register standard CLI arguments shared by all Task 7 experiment scripts."""
     parser.add_argument(
         "--output-dir",
         type=Path,
         default=DEFAULT_OUTPUT_DIR,
-        help="Artifact directory (defaults to the shared Google Drive folder).",
+        help="Artifact directory (defaults to shared Drive folder).",
     )
     parser.add_argument(
         "--no-drive-mount",
@@ -79,15 +71,7 @@ def add_output_arguments(
 
 
 def prepare_output_dir(output_dir: Path | str, *, mount_drive: bool = True) -> Path:
-    """Mount Google Drive on Colab (unless disabled) and ensure artifact subdirectories exist.
-
-    Args:
-        output_dir: Root directory where checkpoints, summaries, logs, and figures are written.
-        mount_drive: When ``True``, mount Google Drive under ``/content/drive``.
-
-    Returns:
-        Expanded ``Path`` to the prepared output directory.
-    """
+    """Mount Google Drive on Colab (unless disabled) and ensure artifact subdirectories exist."""
     output_dir = Path(output_dir).expanduser()
     if mount_drive:
         try:
@@ -95,34 +79,27 @@ def prepare_output_dir(output_dir: Path | str, *, mount_drive: bool = True) -> P
         except ImportError as error:
             raise RuntimeError(
                 "Google Drive mounting requires Colab. Use --no-drive-mount "
-                "and provide --output-dir when running elsewhere."
+                "and supply --output-dir when running locally."
             ) from error
         drive.mount("/content/drive", force_remount=False)
     elif output_dir == DEFAULT_OUTPUT_DIR:
         raise ValueError("Specify --output-dir when using --no-drive-mount.")
 
-    output_dir.mkdir(parents=True, exist_ok=True)
-    (output_dir / "checkpoints").mkdir(exist_ok=True)
-    (output_dir / "figures").mkdir(exist_ok=True)
-    (output_dir / "logs").mkdir(exist_ok=True)
+    for sub in ("checkpoints", "figures", "logs"):
+        (output_dir / sub).mkdir(parents=True, exist_ok=True)
     return output_dir
 
 
 def set_all_seeds(seed: int = 0) -> None:
-    """Set Python, NumPy, and PyTorch/CUDA RNG seeds for reproducible runs.
-
-    Args:
-        seed: Integer seed applied across all random number generators.
-    """
+    """Set Python, NumPy, and PyTorch/CUDA RNG seeds for reproducible runs."""
     seed = int(seed)
     random.seed(seed)
     os.environ["PYTHONHASHSEED"] = str(seed)
     np.random.seed(seed)
     torch.manual_seed(seed)
     if torch.cuda.is_available():
-        torch.cuda.manual_seed(seed)
         torch.cuda.manual_seed_all(seed)
-        # Disable cuDNN non-deterministic kernels so same-seed variance comes only from intentional seed changes.
+        # Lock cuDNN to deterministic kernels so variance reflects only intentional seed changes.
         torch.backends.cudnn.deterministic = True
         torch.backends.cudnn.benchmark = False
 
@@ -131,45 +108,25 @@ class _TeeStream:
     """Duplicate writes to the original stdout stream and an open log file."""
 
     def __init__(self, primary: object, log_stream: object) -> None:
-        """Store references to the primary console stream and append-mode log file.
-
-        Args:
-            primary: Original ``sys.stdout`` stream.
-            log_stream: Open text stream targeting the persistent log file.
-        """
         self._primary = primary
         self._log_stream = log_stream
 
     def write(self, data: str) -> int:
-        """Write ``data`` to both stdout and the log file, returning character count."""
         self._primary.write(data)
         self._log_stream.write(data)
         return len(data)
 
     def flush(self) -> None:
-        """Flush both the console stream and the persistent log stream."""
         self._primary.flush()
         self._log_stream.flush()
 
-    def isatty(self) -> bool:
-        """Delegate TTY detection to the wrapped console stream."""
-        return bool(getattr(self._primary, "isatty", lambda: False)())
-
     def __getattr__(self, name: str) -> object:
-        """Forward any uncustomized stream attributes (e.g., ``encoding``) to stdout."""
         return getattr(self._primary, name)
 
 
 @contextmanager
 def tee_logs(log_path: Path | str) -> Iterator:
-    """Mirror stdout to both the notebook/terminal output and ``log_path``.
-
-    Args:
-        log_path: Persistent text file path appended with timestamped output.
-
-    Yields:
-        Resolved ``Path`` to ``log_path``.
-    """
+    """Mirror stdout to both the notebook/terminal output and ``log_path``."""
     log_path = Path(log_path)
     log_path.parent.mkdir(parents=True, exist_ok=True)
     original_stdout = sys.stdout
@@ -177,7 +134,7 @@ def tee_logs(log_path: Path | str) -> Iterator:
         stamp = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
         log_stream.write(f"\n===== Run started: {stamp} =====\n")
         log_stream.flush()
-        # Temporarily tee sys.stdout so Colab outputs also persist in Drive if the runtime disconnects.
+        # Temporarily tee sys.stdout so Colab outputs persist to Drive across disconnects.
         sys.stdout = _TeeStream(original_stdout, log_stream)
         try:
             yield log_path
@@ -186,103 +143,40 @@ def tee_logs(log_path: Path | str) -> Iterator:
             sys.stdout = original_stdout
 
 
-def cpu_state_dict(model: torch.nn.Module) -> dict:
-    """Detach and move all tensors in ``model.state_dict()`` to CPU.
-
-    Args:
-        model: PyTorch module whose weights should be serialized cleanly.
-
-    Returns:
-        Dictionary mapping parameter/buffer names to detached CPU tensors.
-    """
-    return {name: tensor.detach().cpu() for name, tensor in model.state_dict().items()}
-
-
-@contextmanager
-def _atomic_temp_file(
-    path: Path | str,
-    *,
-    mode: str = "w",
-    encoding: str | None = "utf-8",
-) -> Iterator:
-    """Yield an open sibling temp file that atomically replaces ``path`` after closing.
-
-    Args:
-        path: Final destination path replaced on clean context exit.
-        mode: File open mode (e.g., ``"w"`` or ``"wb"``).
-        encoding: Text encoding passed for non-binary modes.
-
-    Yields:
-        Open writable temporary file stream.
-    """
+def _atomic_write(path: Path | str, writer: Callable) -> None:
+    """Write via a sibling temp file and atomically replace ``path`` on success."""
     target = Path(path)
     target.parent.mkdir(parents=True, exist_ok=True)
-    kwargs = {
-        "mode": mode,
-        "dir": target.parent,
-        "prefix": f".{target.name}.",
-        "suffix": ".tmp",
-        "delete": False,
-    }
-    if "b" not in mode:
-        kwargs["encoding"] = encoding
-
-    tmp_path = None
+    tmp = target.with_name(f".{target.name}.tmp")
     try:
-        with tempfile.NamedTemporaryFile(**kwargs) as stream:
-            tmp_path = Path(stream.name)
-            yield stream
-            stream.flush()
-            os.fsync(stream.fileno())
-        tmp_path.replace(target)
-    finally:
-        if tmp_path is not None:
-            tmp_path.unlink(missing_ok=True)
+        writer(tmp)
+        tmp.replace(target)
+    except BaseException:
+        tmp.unlink(missing_ok=True)
+        raise
 
 
 def atomic_torch_save(path: Path | str, value: object) -> None:
-    """Write a PyTorch payload atomically via a temporary file in the same directory.
-
-    Args:
-        path: Destination checkpoint or tensor file path.
-        value: Serializable Python/PyTorch object passed to ``torch.save``.
-    """
-    with _atomic_temp_file(path, mode="wb") as stream:
-        torch.save(value, stream)
+    """Write a PyTorch payload atomically via a temporary file in the same directory."""
+    _atomic_write(path, lambda p: torch.save(value, p))
 
 
 def atomic_json_save(path: Path | str, value: object) -> None:
-    """Write JSON atomically with ``fsync`` so partial writes never corrupt Drive state.
+    """Write JSON atomically so partial writes never corrupt Drive state."""
+    def _dump(tmp: Path) -> None:
+        tmp.write_text(json.dumps(value, indent=2, allow_nan=False) + "\n", encoding="utf-8")
 
-    Args:
-        path: Destination ``.json`` path.
-        value: JSON-serializable object written without allowing ``NaN``/``Infinity``.
-    """
-    with _atomic_temp_file(path, mode="w", encoding="utf-8") as stream:
-        json.dump(value, stream, indent=2, allow_nan=False)
-        stream.write("\n")
+    _atomic_write(path, _dump)
 
 
-def summary_path(output_dir: Path | str, variant: str, seed: int) -> Path:
-    """Return canonical summary JSON path ``{output_dir}/{variant}_seed{seed}.json``.
-
-    Args:
-        output_dir: Shared artifact directory.
-        variant: Experiment variant identifier.
-        seed: Integer random seed.
-
-    Returns:
-        Canonical ``Path`` to the JSON summary file.
-    """
-    return Path(output_dir) / f"{variant}_seed{int(seed)}.json"
+def load_json(path: Path | str) -> dict | list | None:
+    """Load a UTF-8 JSON file if it exists, otherwise return ``None``."""
+    resolved = Path(path)
+    return json.loads(resolved.read_text(encoding="utf-8")) if resolved.is_file() else None
 
 
-def validate_summary(summary: dict) -> None:
-    """Verify standard summary keys so every variant produces an identical JSON schema.
-
-    Args:
-        summary: Summary payload dictionary to validate.
-    """
+def save_summary(output_dir: Path | str, summary: dict) -> Path:
+    """Validate required schema keys and save ``{variant}_seed{seed}.json`` atomically."""
     missing = [key for key in REQUIRED_SUMMARY_KEYS if key not in summary]
     if missing:
         raise ValueError(f"Summary missing required keys {missing}; got {sorted(summary)}")
@@ -291,87 +185,27 @@ def validate_summary(summary: dict) -> None:
         if not isinstance(val, dict) or not {"scattered", "flock"}.issubset(val):
             raise ValueError(f"Summary['{split_key}'] must contain 'scattered' and 'flock' keys.")
 
-
-def save_summary(output_dir: Path | str, summary: dict) -> Path:
-    """Validate and save a run's standard JSON summary atomically.
-
-    Args:
-        output_dir: Shared artifact directory.
-        summary: Summary payload matching ``REQUIRED_SUMMARY_KEYS``.
-
-    Returns:
-        Path to the written JSON summary file.
-    """
-    validate_summary(summary)
-    path = summary_path(output_dir, summary["variant"], summary["seed"])
+    path = Path(output_dir) / f"{summary['variant']}_seed{int(summary['seed'])}.json"
     atomic_json_save(path, summary)
     return path
 
 
-def load_summary(output_dir: Path | str, variant: str, seed: int) -> dict | None:
-    """Load ``{variant}_seed{seed}.json`` if present.
-
-    Args:
-        output_dir: Shared artifact directory.
-        variant: Experiment variant identifier.
-        seed: Random seed.
-
-    Returns:
-        Parsed summary dictionary, or ``None`` if the file does not exist.
-    """
-    path = summary_path(output_dir, variant, seed)
-    if not path.is_file():
-        return None
-    return json.loads(path.read_text(encoding="utf-8"))
-
-
 def load_all_summaries(output_dir: Path | str) -> dict:
-    """Load all top-level ``*_seed*.json`` summaries grouped by ``variant`` and sorted by ``seed``.
-
-    Args:
-        output_dir: Shared artifact directory.
-
-    Returns:
-        Mapping from variant name to seed-sorted list of summary dictionaries.
-    """
-    output_dir = Path(output_dir)
+    """Load all top-level ``*_seed*.json`` summaries grouped by variant and sorted by seed."""
     grouped = {}
-    for path in sorted(output_dir.glob("*_seed*.json")):
+    for path in sorted(Path(output_dir).glob("*_seed*.json")):
         if not path.is_file():
             continue
         data = json.loads(path.read_text(encoding="utf-8"))
-        variant = data.get("variant")
-        if not variant:
-            continue
-        grouped.setdefault(variant, []).append(data)
-    for variant in grouped:
-        grouped[variant].sort(key=lambda item: int(item.get("seed", 0)))
+        if isinstance(data, dict) and data.get("variant"):
+            grouped.setdefault(data["variant"], []).append(data)
+    for rows in grouped.values():
+        rows.sort(key=lambda item: int(item.get("seed", 0)))
     return grouped
 
 
-def load_baseline_summaries(output_dir: Path | str, baseline_variant: str = "baseline") -> list:
-    """Load saved baseline summary dictionaries sorted by seed.
-
-    Args:
-        output_dir: Shared artifact directory.
-        baseline_variant: Variant key used when the baseline ran.
-
-    Returns:
-        List of baseline summary dictionaries sorted by seed.
-    """
-    return load_all_summaries(output_dir).get(baseline_variant, [])
-
-
 def order_variants(variants: list | set | dict, baseline_key: str = "baseline") -> list:
-    """Return variant names with ``baseline_key`` first (when present), then sorted alphabetically.
-
-    Args:
-        variants: Collection or mapping of variant identifier keys.
-        baseline_key: Variant slug pinned to index 0 if present.
-
-    Returns:
-        Ordered list of variant names.
-    """
+    """Return variant names with ``baseline_key`` first (when present), then sorted."""
     keys = list(variants)
     ordered = [baseline_key] if baseline_key in keys else []
     ordered.extend(k for k in sorted(keys) if k != baseline_key)
@@ -388,40 +222,21 @@ def _mean_std(values: list) -> tuple:
     return statistics.mean(vals), statistics.stdev(vals)
 
 
-def _extract_layer_series(summaries: list, split: str) -> list:
-    """Aggregate per-layer mAP mean/std tuples across seeds for a single split."""
-    per_seed_layers = []
-    for summary in summaries:
-        layers = summary.get("layer_mAP_no_nms")
-        if isinstance(layers, dict) and split in layers:
-            per_seed_layers.append(layers[split])
-        elif isinstance(layers, list) and split == "scattered":
-            # Accept flat layer lists (matching older summary layouts) under 'scattered'.
-            per_seed_layers.append(layers)
-
-    if not per_seed_layers:
-        return []
-    n_layers = min(len(row) for row in per_seed_layers)
-    return [_mean_std([row[idx] for row in per_seed_layers]) for idx in range(n_layers)]
-
-
 def summarize_seeds(summaries: list) -> dict:
-    """Compute multi-seed mean and sample standard deviation across summary dicts.
-
-    Args:
-        summaries: Non-empty list of per-seed summary dictionaries for one variant.
-
-    Returns:
-        Aggregated dictionary containing ``(mean, std)`` pairs for every headline metric.
-    """
+    """Compute multi-seed mean and sample standard deviation across summary dicts."""
     if not summaries:
         raise ValueError("Need at least one summary dict to aggregate.")
 
     layer_stats = {}
     for split in ("scattered", "flock"):
-        series = _extract_layer_series(summaries, split)
-        if series:
-            layer_stats[split] = series
+        per_seed = [
+            layers[split]
+            for s in summaries
+            if isinstance((layers := s.get("layer_mAP_no_nms")), dict) and split in layers
+        ]
+        if per_seed:
+            n_layers = min(len(row) for row in per_seed)
+            layer_stats[split] = [_mean_std([row[i] for row in per_seed]) for i in range(n_layers)]
 
     return {
         "variant": summaries[0]["variant"],
@@ -437,3 +252,105 @@ def summarize_seeds(summaries: list) -> dict:
         "layer_mAP_no_nms": layer_stats,
     }
 
+
+def _resolve_device(map_location: torch.device | str | None) -> torch.device | str:
+    """Default to CUDA when available so CPU-only summary/plot utilities stay import-safe."""
+    if map_location is not None:
+        return map_location
+    return "cuda" if torch.cuda.is_available() else "cpu"
+
+
+def load_eval_model(
+    output_dir: Path | str,
+    variant: str,
+    seed: int,
+    model_fn: Callable,
+    *,
+    map_location: torch.device | str | None = None,
+) -> nn.Module | None:
+    """Load cached checkpoint weights in eval mode, or return ``None`` if missing."""
+    ckpt_path = Path(output_dir) / "checkpoints" / f"{variant}_seed{int(seed)}.pt"
+    if not ckpt_path.is_file():
+        return None
+
+    target_dev = _resolve_device(map_location)
+    # weights_only=False because checkpoints bundle plain metadata (variant, seed, config) with state_dict.
+    saved = torch.load(ckpt_path, map_location=target_dev, weights_only=False)
+    model = model_fn().to(target_dev)
+    model.load_state_dict(saved["state_dict"])
+    model.eval()
+    return model
+
+
+def train_or_load(
+    output_dir: Path | str,
+    *,
+    variant: str,
+    seed: int,
+    model_fn: Callable,
+    train_fn: Callable,
+    eval_fn: Callable | None = None,
+    config: dict | None = None,
+    force_retrain: bool = False,
+) -> tuple:
+    """Return ``(model, history, summary)`` from Drive cache or by running ``train_fn()``."""
+    out_dir = Path(output_dir)
+    stem = f"{variant}_seed{int(seed)}"
+    ckpt_path = out_dir / "checkpoints" / f"{stem}.pt"
+    history_path = out_dir / "checkpoints" / f"{stem}_history.json"
+    summary_file = out_dir / f"{stem}.json"
+
+    if not force_retrain and ckpt_path.is_file() and history_path.is_file():
+        logging.info("Loading cached %s (seed=%s) from %s", variant, seed, ckpt_path)
+        target_dev = _resolve_device(None)
+        # weights_only=False because checkpoints store plain metadata alongside state_dict.
+        saved = torch.load(ckpt_path, map_location=target_dev, weights_only=False)
+        model = model_fn().to(target_dev)
+        model.load_state_dict(saved["state_dict"])
+        history = json.loads(history_path.read_text(encoding="utf-8"))
+        summary = load_json(summary_file)
+        if summary is None:
+            default_time = history[-1].get("elapsed_sec", 0.0) if history else 0.0
+            summary = {
+                "variant": variant,
+                "seed": int(seed),
+                "epochs": int(saved.get("epochs", len(history))),
+                "train_time_sec": float(saved.get("train_time_sec", default_time)),
+                "config": config or saved.get("config", {}),
+                "timestamp": saved.get("timestamp", datetime.now(timezone.utc).isoformat()),
+            }
+            if eval_fn is not None:
+                model.eval()
+                summary.update(eval_fn(model))
+            save_summary(out_dir, summary)
+        return model, history, summary
+
+    run = train_fn()
+    model, history = run["model"], run["history"]
+    timestamp = datetime.now(timezone.utc).isoformat()
+    payload = {
+        "variant": variant,
+        "seed": int(seed),
+        "config": config or {},
+        "state_dict": {k: v.detach().cpu() for k, v in model.state_dict().items()},
+        "timestamp": timestamp,
+        "epochs": int(run["epochs"]),
+        "train_time_sec": float(run["train_time_sec"]),
+    }
+    atomic_torch_save(ckpt_path, payload)
+    atomic_json_save(history_path, history)
+
+    summary = {
+        "variant": variant,
+        "seed": int(seed),
+        "epochs": int(run["epochs"]),
+        "train_time_sec": float(run["train_time_sec"]),
+        "config": config or {},
+        "timestamp": timestamp,
+    }
+    if eval_fn is not None:
+        model.eval()
+        summary.update(eval_fn(model))
+    save_summary(out_dir, summary)
+    logging.info("Saved checkpoint and summary for %s (seed=%s)", variant, seed)
+    return model, history, summary

@@ -1,10 +1,7 @@
-"""CPU-safe plotting and detection-classification utilities for Task 7.
+"""CPU-safe plotting utilities for Task 7.
 
-Every public plotting function:
-1. Saves cleanly to disk (`dpi=150`, `bbox_inches="tight"`) when `save_path` is provided
-   and displays inline (`plt.show()`).
-2. Places legends outside the axes/image panels so labels never clutter curves, bars, or boxes.
-3. Supports both standalone ("clear") views and direct baseline-comparison views.
+Saves figures cleanly (`dpi=150`, `bbox_inches="tight"`) when `save_path` is provided,
+places legends outside panel areas, and pairs variant curves/detections with baseline.
 """
 
 from __future__ import annotations
@@ -34,42 +31,6 @@ def _variant_color(variant: str, idx: int = 0) -> str:
     return VARIANT_COLORS.get(variant, FALLBACK_COLORS[idx % len(FALLBACK_COLORS)])
 
 
-def label_bars(
-    ax: plt.Axes,
-    bars: object,
-    tops: list,
-    values: list,
-    *,
-    fmt: str = "{:.1f}",
-    offset: float = 2.0,
-    fontsize: float = 8.5,
-    bold: bool = False,
-) -> None:
-    """Annotate each bar cleanly above ``tops + offset``.
-
-    Args:
-        ax: Matplotlib axes containing ``bars``.
-        bars: BarContainer returned by ``ax.bar(...)``.
-        tops: Y-reference heights (e.g., bar + SD + marker) above which labels sit.
-        values: Numeric values formatted into each label string.
-        fmt: Format template applied to each value.
-        offset: Vertical padding above ``tops``.
-        fontsize: Text size passed to ``ax.text``.
-        bold: Render labels in bold weight when ``True``.
-    """
-    weight = "bold" if bold else "normal"
-    for bar, top, val in zip(bars, tops, values):
-        ax.text(
-            bar.get_x() + bar.get_width() / 2,
-            float(top) + offset,
-            fmt.format(val),
-            ha="center",
-            va="bottom",
-            fontsize=fontsize,
-            fontweight=weight,
-        )
-
-
 def save_and_show(
     fig: plt.Figure,
     save_path: Path | str | None = None,
@@ -78,18 +39,7 @@ def save_and_show(
     close: bool = True,
     dpi: int = 150,
 ) -> Path | None:
-    """Save figure to disk (creating parent folders) and optionally show/close it.
-
-    Args:
-        fig: Matplotlib figure instance to persist and/or display.
-        save_path: Optional destination image path.
-        show: Whether to call ``plt.show()``.
-        close: Whether to close ``fig`` after displaying/saving to avoid memory leaks.
-        dpi: Rasterization resolution passed to ``fig.savefig``.
-
-    Returns:
-        Resolved ``Path`` if saved, otherwise ``None``.
-    """
+    """Save figure to disk (creating parent folders) and optionally show/close it."""
     saved = None
     if save_path is not None:
         saved = Path(save_path)
@@ -116,21 +66,17 @@ def finalize_figure(
     fontsize: float = 9.0,
     dark_legend: bool = False,
 ) -> Path | None:
-    """Deduplicate legend handles across axes, place legend cleanly outside panels, and save/show."""
-    seen = set()
-    handles, labels = [], []
-    for h in extra_handles or []:
-        lbl = h.get_label()
+    """Deduplicate legend handles across axes, place legend outside panels, and save/show."""
+    candidates = [(h, h.get_label()) for h in (extra_handles or [])]
+    for ax in legend_axes:
+        candidates.extend(zip(*ax.get_legend_handles_labels()))
+
+    seen, handles, labels = set(), [], []
+    for h, lbl in candidates:
         if lbl and lbl not in seen:
             seen.add(lbl)
             handles.append(h)
             labels.append(lbl)
-    for ax in legend_axes:
-        for h, lbl in zip(*ax.get_legend_handles_labels()):
-            if lbl and lbl not in seen:
-                seen.add(lbl)
-                handles.append(h)
-                labels.append(lbl)
 
     if handles:
         leg_kwargs = (
@@ -181,8 +127,7 @@ def plot_grouped_bars(
     for idx, spec in enumerate(series):
         pos = x + offsets[idx]
         vals = [float(v) for v in spec["values"]]
-        yerr = spec.get("yerr")
-        markers = spec.get("markers")
+        yerr, markers = spec.get("yerr"), spec.get("markers")
         bars = ax.bar(
             pos,
             vals,
@@ -209,7 +154,17 @@ def plot_grouped_bars(
             )
             tops = [max(t, float(m)) for t, m in zip(tops, markers)]
         if show_values:
-            label_bars(ax, bars, tops, vals, fmt=fmt, offset=offset, fontsize=fontsize, bold=spec.get("bold", False))
+            weight = "bold" if spec.get("bold", False) else "normal"
+            for bar, top, val in zip(bars, tops, vals):
+                ax.text(
+                    bar.get_x() + bar.get_width() / 2,
+                    float(top) + offset,
+                    fmt.format(val),
+                    ha="center",
+                    va="bottom",
+                    fontsize=fontsize,
+                    fontweight=weight,
+                )
         max_top = max([max_top, *tops])
 
     ax.set_xticks(x, labels, rotation=xtick_rotation, ha="right" if xtick_rotation else "center")
@@ -240,25 +195,11 @@ def _draw_scene_detections(
     min_score: float = 0.3,
     iou_threshold: float = 0.5,
 ) -> dict:
-    """Render one scene with ground-truth boxes and color-coded detection classifications.
-
-    Args:
-        ax: Target Matplotlib axes.
-        image: Image tensor in ``(3, H, W)`` format.
-        obj: Ground-truth ``(boxes, labels)`` tuple.
-        det: Detection dictionary for this image.
-        min_score: Confidence threshold forwarded to ``classify_detections``.
-        iou_threshold: IoU match threshold forwarded to ``classify_detections``.
-
-    Returns:
-        Classification dictionary produced by ``classify_detections``.
-    """
+    """Render one scene with ground-truth boxes and color-coded detection classifications."""
     ax.imshow(image.permute(1, 2, 0).detach().cpu())
     ax.set_xticks([])
     ax.set_yticks([])
-
-    true_boxes = obj[0].detach().cpu().tolist()
-    for x0, y0, x1, y1 in true_boxes:
+    for x0, y0, x1, y1 in obj[0].detach().cpu().tolist():
         ax.add_patch(
             mpatches.Rectangle(
                 (x0, y0), x1 - x0, y1 - y0, fill=False, edgecolor="#ffffff", linestyle="--", linewidth=1.0
@@ -271,12 +212,9 @@ def _draw_scene_detections(
         "duplicate": ("#ef4444", "-", 1.6, 3),
         "primary": ("#22c55e", "-", 1.8, 4),  # Draw highest-scoring primary last so green sits on top.
     }
-    draw_order = sorted(range(info["n_kept"]), key=lambda idx: style_map[info["status"][idx]][3])
-    for idx in draw_order:
+    for idx in sorted(range(info["n_kept"]), key=lambda k: style_map[info["status"][k]][3]):
         x0, y0, x1, y1 = info["boxes"][idx].tolist()
-        score = float(info["scores"][idx])
-        tag = info["status"][idx]
-        color, ls, lw, zorder = style_map[tag]
+        color, ls, lw, zorder = style_map[info["status"][idx]]
         ax.add_patch(
             mpatches.Rectangle(
                 (x0, y0), x1 - x0, y1 - y0, fill=False, edgecolor=color, linestyle=ls, linewidth=lw, zorder=zorder
@@ -285,7 +223,7 @@ def _draw_scene_detections(
         ax.text(
             max(1.0, x0),
             max(5.0, y0 - 1.5),
-            f"{score:.2f}",
+            f"{float(info['scores'][idx]):.2f}",
             color=color,
             fontsize=6.8,
             fontweight="bold",
@@ -312,13 +250,22 @@ def plot_detections(
     n_rows = len(rows)
     n = min(n, len(images), len(objects), *(len(dets) for _, dets in rows))
     fig, axes = plt.subplots(
-        n_rows, n, figsize=(3.9 * n, 4.4 if n_rows == 1 else 4.0 * n_rows), squeeze=False, facecolor="#f8fafc"
+        n_rows,
+        n,
+        figsize=(3.9 * n, 4.4 if n_rows == 1 else 4.0 * n_rows),
+        squeeze=False,
+        facecolor="#f8fafc",
     )
     for r_idx, (row_label, dets) in enumerate(rows):
         for c_idx in range(n):
             ax = axes[r_idx, c_idx]
             info = _draw_scene_detections(
-                ax, images[c_idx], objects[c_idx], dets[c_idx], min_score=min_score, iou_threshold=iou_threshold
+                ax,
+                images[c_idx],
+                objects[c_idx],
+                dets[c_idx],
+                min_score=min_score,
+                iou_threshold=iou_threshold,
             )
             ax.set_title(
                 f"{info['n_objects']} obj · {info['n_kept']} det ({info['n_duplicates']} dup)",
@@ -328,12 +275,8 @@ def plot_detections(
             if row_label and c_idx == 0:
                 ax.set_ylabel(row_label, fontsize=10.5, fontweight="bold", labelpad=8)
 
-    if n_rows == 1:
-        legend_y = 0.93 if title else 0.98
-        rect_top = 0.84 if title else 0.89
-    else:
-        legend_y = 0.945 if title else 0.985
-        rect_top = 0.89 if title else 0.93
+    legend_y = (0.93 if title else 0.98) if n_rows == 1 else (0.945 if title else 0.985)
+    rect_top = (0.84 if title else 0.89) if n_rows == 1 else (0.89 if title else 0.93)
     return finalize_figure(
         fig,
         title=title,
@@ -347,51 +290,8 @@ def plot_detections(
     )
 
 
-def plot_detections_clear(
-    images: torch.Tensor,
-    objects: list,
-    detections: list,
-    *,
-    title: str = "",
-    min_score: float = 0.3,
-    iou_threshold: float = 0.5,
-    n: int = 4,
-    save_path: Path | str | None = None,
-    show: bool = True,
-) -> Path | None:
-    """Render a standalone row of ``n`` test images with color-coded detection boxes."""
-    return plot_detections(
-        images, objects, [("", detections)],
-        title=title, min_score=min_score, iou_threshold=iou_threshold, n=n, save_path=save_path, show=show,
-    )
-
-
-def plot_detections_vs_baseline(
-    images: torch.Tensor,
-    objects: list,
-    variant_detections: list,
-    baseline_detections: list,
-    *,
-    variant_label: str,
-    baseline_label: str = "Baseline",
-    title: str = "",
-    min_score: float = 0.3,
-    iou_threshold: float = 0.5,
-    n: int = 4,
-    save_path: Path | str | None = None,
-    show: bool = True,
-) -> Path | None:
-    """Render a 2-row visual comparison (Baseline top row, Variant bottom row) on identical scenes."""
-    return plot_detections(
-        images,
-        objects,
-        [(baseline_label, baseline_detections), (variant_label, variant_detections)],
-        title=title, min_score=min_score, iou_threshold=iou_threshold, n=n, save_path=save_path, show=show,
-    )
-
-
 def _normalize_histories(histories: dict | list) -> dict:
-    """Normalize a single epoch list or ``{seed: list}`` mapping into a clean ``{seed: rows}`` dict."""
+    """Normalize a single epoch list or ``{seed: list}`` mapping into ``{seed: rows}``."""
     if isinstance(histories, list):
         return {0: histories} if histories else {}
     if isinstance(histories, dict):
@@ -409,7 +309,7 @@ def _plot_curve_family(
     linestyle: str = "-",
     show_seeds: bool = True,
 ) -> bool:
-    """Plot mean ± SD curves (and faint individual seeds) for one metric on ``ax``."""
+    """Plot mean ± SD curves (and optional individual seeds) for one metric on ``ax``."""
     matrix = []
     for seed in sorted(by_seed):
         rows = by_seed[seed]
@@ -422,6 +322,7 @@ def _plot_curve_family(
             ax.plot(ep, vals, color=color, alpha=0.25, linewidth=1.1, linestyle=linestyle)
     if not matrix:
         return False
+
     min_len = min(len(v) for _, v in matrix)
     x = matrix[0][0][:min_len]
     arr = np.array([v[:min_len] for _, v in matrix], dtype=float)
@@ -445,22 +346,7 @@ def plot_training_curves(
     save_path: Path | str | None = None,
     show: bool = True,
 ) -> Path | None:
-    """Plot epoch training curves (clear or overlaid against baseline) with zero legend overlap.
-
-    Args:
-        histories: Single training history list or ``{seed: history}`` mapping.
-        variant_label: Legend name for the variant curve.
-        variant_key: Variant identifier used to choose curve color.
-        baseline_histories: Optional baseline history mapping for dashed overlay curves.
-        baseline_label: Legend name for the baseline curve.
-        metrics: Optional metric keys to plot; inferred from numeric history keys if omitted.
-        title: Optional figure super-title.
-        save_path: Optional destination image path.
-        show: Whether to call ``plt.show()``.
-
-    Returns:
-        Saved figure ``Path`` or ``None``.
-    """
+    """Plot epoch training curves (standalone or overlaid against baseline)."""
     by_seed = _normalize_histories(histories)
     if not by_seed:
         raise ValueError("Cannot plot empty training history.")
@@ -468,12 +354,10 @@ def plot_training_curves(
 
     if metrics is None:
         sample_row = next(iter(by_seed.values()))[0]
-        skip = {"epoch", "lr", "elapsed_sec"}
-        extra_keys = [k for k, v in sample_row.items() if k not in skip and k != "loss" and isinstance(v, (int, float))]
-        metrics = ["loss"] + extra_keys
+        skip = {"epoch", "lr", "elapsed_sec", "loss"}
+        metrics = ["loss"] + [k for k, v in sample_row.items() if k not in skip and isinstance(v, (int, float))]
 
-    n_panels = len(metrics)
-    fig, axes = plt.subplots(1, n_panels, figsize=(5.2 * n_panels, 4.2), squeeze=False)
+    fig, axes = plt.subplots(1, len(metrics), figsize=(5.2 * len(metrics), 4.2), squeeze=False)
     v_color = _variant_color(variant_key or "patch_a_dn")
     b_color = VARIANT_COLORS["baseline"]
     v_lbl = f"{variant_label} (mean ± SD)" if len(by_seed) > 1 else variant_label
@@ -493,8 +377,7 @@ def plot_training_curves(
                 show_seeds=False,
             )
         ax.set_title(key.replace("_", " ").title(), fontsize=11, fontweight="bold")
-        ax.set_xlabel("Epoch")
-        ax.set_ylabel(key.replace("_", " "))
+        ax.set(xlabel="Epoch", ylabel=key.replace("_", " "))
         ax.grid(True, alpha=0.25)
 
     extra = (
@@ -516,179 +399,6 @@ def plot_training_curves(
     )
 
 
-def plot_training_curves_pair(
-    variant_histories: dict | list,
-    baseline_histories: dict | list | None = None,
-    *,
-    variant_label: str,
-    variant_key: str | None = None,
-    output_dir: Path | str,
-    prefix: str,
-    metrics: list | None = None,
-    show: bool = True,
-) -> list:
-    """Save and display both clear training curves and baseline-comparison training curves.
-
-    Args:
-        variant_histories: Variant histories keyed by seed (or a single history list).
-        baseline_histories: Optional baseline histories keyed by seed.
-        variant_label: Human-readable display label.
-        variant_key: Variant identifier used to pick colors.
-        output_dir: Shared artifact directory containing ``figures/``.
-        prefix: Output filename stem prefix.
-        metrics: Optional subset of epoch metric keys to plot.
-        show: Whether to call ``plt.show()``.
-
-    Returns:
-        List of saved figure ``Path`` objects.
-    """
-    figures_dir = Path(output_dir) / "figures"
-    saved = []
-    clear_path = figures_dir / f"{prefix}_curves_clear.png"
-    plot_training_curves(
-        variant_histories,
-        variant_label=variant_label,
-        variant_key=variant_key,
-        metrics=metrics,
-        title=f"{variant_label} — Training Curves",
-        save_path=clear_path,
-        show=show,
-    )
-    saved.append(clear_path)
-
-    if baseline_histories:
-        vs_path = figures_dir / f"{prefix}_curves_vs_baseline.png"
-        plot_training_curves(
-            variant_histories,
-            variant_label=variant_label,
-            variant_key=variant_key,
-            baseline_histories=baseline_histories,
-            baseline_label="Baseline",
-            metrics=metrics,
-            title=f"{variant_label} vs Baseline — Training Curves",
-            save_path=vs_path,
-            show=show,
-        )
-        saved.append(vs_path)
-    return saved
-
-
-def _plot_layer_panel(
-    ax: plt.Axes,
-    v_agg: dict,
-    b_agg: dict | None,
-    *,
-    variant_label: str,
-    baseline_label: str,
-    v_color: str,
-    b_color: str,
-) -> None:
-    """Plot per-decoder-layer mAP@0.5 progression for scattered and flock splits."""
-    max_layers = 3
-    for split, ls, marker in (("scattered", "-", "o"), ("flock", "--", "s")):
-        if split in v_agg["layer_mAP_no_nms"]:
-            v_layer_means = [m for m, _ in v_agg["layer_mAP_no_nms"][split]]
-            max_layers = max(max_layers, len(v_layer_means))
-            lx = np.arange(1, len(v_layer_means) + 1)
-            ax.plot(lx, v_layer_means, color=v_color, linestyle=ls, marker=marker, linewidth=2.1, label=f"{variant_label} · {split}")
-        if b_agg and split in b_agg["layer_mAP_no_nms"]:
-            b_layer_means = [m for m, _ in b_agg["layer_mAP_no_nms"][split]]
-            max_layers = max(max_layers, len(b_layer_means))
-            lx = np.arange(1, len(b_layer_means) + 1)
-            ax.plot(lx, b_layer_means, color=b_color, linestyle=ls, marker=marker, linewidth=1.8, alpha=0.85, label=f"{baseline_label} · {split}")
-
-    layer_ticks = list(range(1, max_layers + 1))
-    ax.set_xticks(layer_ticks, [f"Layer {k}" for k in layer_ticks])
-    ax.set_ylim(0, 108)
-    ax.set_ylabel("mAP@0.5 (%)")
-    ax.set_title("Decoder Layer Progression (no NMS)", fontweight="bold")
-    ax.grid(True, alpha=0.25)
-
-
-def plot_variant_vs_baseline_metrics(
-    variant_summaries: list,
-    baseline_summaries: list | None = None,
-    *,
-    variant_label: str,
-    variant_key: str | None = None,
-    baseline_label: str = "Baseline",
-    save_path: Path | str | None = None,
-    show: bool = True,
-) -> Path | None:
-    """Compare multi-seed mAP (no NMS vs NMS@0.7), duplicate rate, and layer progression."""
-    v_agg = summarize_seeds(variant_summaries)
-    b_agg = summarize_seeds(baseline_summaries) if baseline_summaries else None
-    v_color = _variant_color(variant_key or v_agg["variant"])
-    b_color = VARIANT_COLORS["baseline"]
-
-    fig, axes = plt.subplots(1, 3, figsize=(16.0, 4.8))
-    splits = ["Scattered", "Flock"]
-    map_series = [
-        {
-            "values": [v_agg["scattered_mAP"][0], v_agg["flock_mAP"][0]],
-            "yerr": [v_agg["scattered_mAP"][1], v_agg["flock_mAP"][1]],
-            "markers": [v_agg["scattered_mAP_nms07"][0], v_agg["flock_mAP_nms07"][0]],
-            "marker_label": "With NMS@0.7",
-            "color": v_color,
-            "label": f"{variant_label} (no NMS)",
-            "bold": True,
-        }
-    ]
-    dup_series = [
-        {
-            "values": [v_agg["scattered_dup_rate"][0], v_agg["flock_dup_rate"][0]],
-            "yerr": [v_agg["scattered_dup_rate"][1], v_agg["flock_dup_rate"][1]],
-            "color": v_color,
-            "bold": True,
-        }
-    ]
-    if b_agg:
-        map_series.insert(
-            0,
-            {
-                "values": [b_agg["scattered_mAP"][0], b_agg["flock_mAP"][0]],
-                "yerr": [b_agg["scattered_mAP"][1], b_agg["flock_mAP"][1]],
-                "markers": [b_agg["scattered_mAP_nms07"][0], b_agg["flock_mAP_nms07"][0]],
-                "color": b_color,
-                "alpha": 0.88,
-                "label": f"{baseline_label} (no NMS)",
-            },
-        )
-        dup_series.insert(
-            0,
-            {
-                "values": [b_agg["scattered_dup_rate"][0], b_agg["flock_dup_rate"][0]],
-                "yerr": [b_agg["scattered_dup_rate"][1], b_agg["flock_dup_rate"][1]],
-                "color": b_color,
-                "alpha": 0.88,
-            },
-        )
-
-    plot_grouped_bars(
-        axes[0], splits, map_series, ylabel="mAP@0.5 (%)", title="Detection mAP (no NMS vs NMS@0.7)",
-        fmt="{:.1f}", offset=2.0, ylim=(0, 114), fontsize=8.5,
-    )
-    plot_grouped_bars(
-        axes[1], splits, dup_series, ylabel="Duplicate fraction (score >= 0.3)", title="Duplicate Rate (lower is better)",
-        fmt="{:.2f}", offset=0.015, fontsize=8.5,
-    )
-    axes[1].set_ylim(0, min(1.05, axes[1].get_ylim()[1]))
-    _plot_layer_panel(
-        axes[2], v_agg, b_agg,
-        variant_label=variant_label, baseline_label=baseline_label, v_color=v_color, b_color=b_color,
-    )
-
-    title = (
-        f"{variant_label} vs {baseline_label} — Multi-seed Summary (n={v_agg['n_seeds']})"
-        if b_agg
-        else f"{variant_label} — Multi-seed Summary (n={v_agg['n_seeds']})"
-    )
-    return finalize_figure(
-        fig, [axes[0], axes[2]], title=title, save_path=save_path, show=show,
-        ncol=4, legend_y=0.92, rect_top=0.80, fontsize=8.8,
-    )
-
-
 def plot_all_variants_comparison(
     summaries_by_variant: dict,
     *,
@@ -706,20 +416,24 @@ def plot_all_variants_comparison(
     labels = [f"{a['variant']}\n(n={a['n_seeds']})" for a in aggs]
 
     fig, axes = plt.subplots(1, 3, figsize=(max(14.5, 3.6 * len(ordered)), 5.0))
-    for idx, (mkey, nms_key, title) in enumerate((
-        ("scattered_mAP", "scattered_mAP_nms07", "Scattered mAP@0.5 (%)"),
-        ("flock_mAP", "flock_mAP_nms07", "Flock mAP@0.5 (%)"),
-    )):
+    for idx, (mkey, nms_key, title) in enumerate(
+        (
+            ("scattered_mAP", "scattered_mAP_nms07", "Scattered mAP@0.5 (%)"),
+            ("flock_mAP", "flock_mAP_nms07", "Flock mAP@0.5 (%)"),
+        )
+    ):
         plot_grouped_bars(
             axes[idx],
             labels,
-            [{
-                "values": [a[mkey][0] for a in aggs],
-                "yerr": [a[mkey][1] for a in aggs],
-                "markers": [a[nms_key][0] for a in aggs],
-                "color": colors,
-                "bold": True,
-            }],
+            [
+                {
+                    "values": [a[mkey][0] for a in aggs],
+                    "yerr": [a[mkey][1] for a in aggs],
+                    "markers": [a[nms_key][0] for a in aggs],
+                    "color": colors,
+                    "bold": True,
+                }
+            ],
             ylabel="mAP@0.5 (%)",
             title=title,
             fmt="{:.1f}",
@@ -747,7 +461,16 @@ def plot_all_variants_comparison(
 
     extra_handles = [
         mpatches.Patch(color="#4b5563", label="Bars: mAP (no NMS, mean ± SD)"),
-        mlines.Line2D([], [], marker="D", markersize=7, linestyle="none", markerfacecolor="#ffffff", markeredgecolor="#111827", label="Diamond: mAP (NMS@0.7)"),
+        mlines.Line2D(
+            [],
+            [],
+            marker="D",
+            markersize=7,
+            linestyle="none",
+            markerfacecolor="#ffffff",
+            markeredgecolor="#111827",
+            label="Diamond: mAP (NMS@0.7)",
+        ),
         mpatches.Patch(color="#0ea5e9", label="Scattered dup@0.3"),
         mpatches.Patch(color="#f43f5e", label="Flock dup@0.3"),
     ]
@@ -764,129 +487,60 @@ def plot_all_variants_comparison(
     )
 
 
-def _plot_split_detections(
-    figures_dir: Path,
-    *,
-    split: str,
-    label: str,
-    variant: str,
-    variant_detections: dict,
-    baseline_detections: dict | None,
-    test_sets: dict,
-    n_visual: int,
-    show: bool,
-) -> list:
-    """Save clear and optional baseline-comparison detection grids for one test split."""
-    if split not in variant_detections or split not in test_sets:
-        return []
-
-    images, objects = test_sets[split]
-    clear_det_path = figures_dir / f"{variant}_detections_{split}_clear.png"
-    plot_detections_clear(
-        images,
-        objects,
-        variant_detections[split],
-        title=f"{label} — {split.title()} Test Scenes (no NMS, score >= 0.3)",
-        n=n_visual,
-        save_path=clear_det_path,
-        show=show,
-    )
-    paths = [clear_det_path]
-
-    if baseline_detections and split in baseline_detections:
-        vs_det_path = figures_dir / f"{variant}_detections_{split}_vs_baseline.png"
-        plot_detections_vs_baseline(
-            images,
-            objects,
-            variant_detections[split],
-            baseline_detections[split],
-            variant_label=label,
-            baseline_label="Baseline",
-            title=f"{label} vs Baseline — {split.title()} Test Scenes (no NMS, score >= 0.3)",
-            n=n_visual,
-            save_path=vs_det_path,
-            show=show,
-        )
-        paths.append(vs_det_path)
-    return paths
-
-
 def plot_method_report(
     output_dir: Path | str,
     *,
     variant: str,
     variant_label: str | None = None,
     variant_histories: dict | list,
-    variant_summaries: list,
     test_sets: dict,
     variant_detections: dict | None = None,
     baseline_histories: dict | list | None = None,
-    baseline_summaries: list | None = None,
     baseline_detections: dict | None = None,
     n_visual: int = 4,
     show: bool = True,
 ) -> list:
-    """Generate the standard clear + baseline-comparison figures for one Task 7 variant.
-
-    Args:
-        output_dir: Shared artifact directory containing ``figures/``.
-        variant: Variant slug used for filenames.
-        variant_label: Display label for titles and legends (defaults to ``variant``).
-        variant_histories: Variant epoch histories keyed by seed.
-        variant_summaries: Variant per-seed summary dicts.
-        test_sets: Test split dictionary ``{split: (images, objects)}``.
-        variant_detections: Optional ``{split: detections}`` from the representative seed.
-        baseline_histories: Optional baseline histories for overlay plots.
-        baseline_summaries: Optional baseline summaries for metric comparison bars.
-        baseline_detections: Optional baseline detections for 2-row visual comparisons.
-        n_visual: Number of sample test images plotted per detection figure.
-        show: Whether to display figures inline via ``plt.show()``.
-
-    Returns:
-        List of generated figure ``Path`` objects.
-    """
-    output_dir = Path(output_dir)
-    figures_dir = output_dir / "figures"
+    """Generate baseline-paired (when available) or standalone curves and detection figures."""
+    figures_dir = Path(output_dir) / "figures"
     label = variant_label or variant
-    saved = list(
-        plot_training_curves_pair(
-            variant_histories,
-            baseline_histories=baseline_histories,
-            variant_label=label,
-            variant_key=variant,
-            output_dir=output_dir,
-            prefix=variant,
-            show=show,
-        )
+    curves_path = figures_dir / f"{variant}_curves_{'vs_baseline' if baseline_histories else 'clear'}.png"
+    plot_training_curves(
+        variant_histories,
+        variant_label=label,
+        variant_key=variant,
+        baseline_histories=baseline_histories,
+        baseline_label="Baseline",
+        title=f"{label} vs Baseline — Training Curves" if baseline_histories else f"{label} — Training Curves",
+        save_path=curves_path,
+        show=show,
     )
-
-    if variant_summaries:
-        metrics_name = f"{variant}_vs_baseline_metrics.png" if baseline_summaries else f"{variant}_metrics_clear.png"
-        metrics_path = figures_dir / metrics_name
-        plot_variant_vs_baseline_metrics(
-            variant_summaries,
-            baseline_summaries=baseline_summaries,
-            variant_label=label,
-            variant_key=variant,
-            save_path=metrics_path,
-            show=show,
-        )
-        saved.append(metrics_path)
+    saved = [curves_path]
 
     if variant_detections:
         for split in ("scattered", "flock"):
-            saved.extend(
-                _plot_split_detections(
-                    figures_dir,
-                    split=split,
-                    label=label,
-                    variant=variant,
-                    variant_detections=variant_detections,
-                    baseline_detections=baseline_detections,
-                    test_sets=test_sets,
-                    n_visual=n_visual,
-                    show=show,
-                )
+            if split not in variant_detections or split not in test_sets:
+                continue
+            images, objects = test_sets[split]
+            has_base = bool(baseline_detections and split in baseline_detections)
+            rows = (
+                [("Baseline", baseline_detections[split]), (label, variant_detections[split])]
+                if has_base
+                else [("", variant_detections[split])]
             )
-
+            det_path = figures_dir / f"{variant}_detections_{split}_{'vs_baseline' if has_base else 'clear'}.png"
+            det_title = (
+                f"{label} vs Baseline — {split.title()} Test Scenes (no NMS, score >= 0.3)"
+                if has_base
+                else f"{label} — {split.title()} Test Scenes (no NMS, score >= 0.3)"
+            )
+            plot_detections(
+                images,
+                objects,
+                rows,
+                title=det_title,
+                n=n_visual,
+                save_path=det_path,
+                show=show,
+            )
+            saved.append(det_path)
     return saved
