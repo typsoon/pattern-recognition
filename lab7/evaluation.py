@@ -30,10 +30,10 @@ def detect(model, images, layer=-1, nms_iou=None, min_score=.01):
         boxes = corners(boxes.float()) * SIZE
         for b, s, l in zip(boxes, scores, labels):
             keep = s >= min_score
-            b, s, l = b[keep], s[keep], l[keep]
+            b, s, l = b[keep], s[keep], l[keep]  # (Q, 4), (Q,), (Q,) -> (N, 4), (N,), (N,); N passes the score threshold.
             if nms_iou is not None:
                 keep = batched_nms(b, s, l, nms_iou)
-                b, s, l = b[keep], s[keep], l[keep]
+                b, s, l = b[keep], s[keep], l[keep]  # (N, 4), (N,), (N,) -> (K, 4), (K,), (K,); K = len(keep) survives NMS.
             results.append({"boxes": b.cpu(), "scores": s.cpu(), "labels": l.cpu()})
     return results
 
