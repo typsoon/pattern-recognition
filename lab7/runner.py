@@ -11,7 +11,14 @@ import argparse
 from collections.abc import Callable
 from pathlib import Path
 
-from checkpointing import checkpoint_paths, load_baseline_histories, load_checkpoint, train_or_load
+import torch
+
+from checkpointing import (
+    checkpoint_paths,
+    load_baseline_histories,
+    load_checkpoint,
+    train_or_load,
+)
 from common import load_datasets
 from evaluation import detect, evaluate, evaluate_full_suite
 from experiment_utils import (
@@ -70,7 +77,7 @@ def _run_single_seed(
     on_epoch_end: Callable | None,
     config: dict | None,
     extra_train: dict,
-    train_images: object,
+    train_images: torch.Tensor,
     train_targets: list,
     test_sets: dict,
 ) -> tuple:
@@ -92,7 +99,7 @@ def _run_single_seed(
             label=variant,
             **extra_train,
         ),
-        eval_fn=lambda m: evaluate_full_suite(m, detect=detect_fn, test_sets=test_sets),
+        eval_fn=lambda m: evaluate_full_suite(m, detect=detect_fn, test_sets=test_sets, n_layers=len(m.decoder)),
         config=config,
         force_retrain=force_retrain,
         note=f"epochs={epochs}",
@@ -139,6 +146,7 @@ def run_variant_experiment(
     detect_fn: Callable = detect,
     forward_fn: Callable | None = None,
     on_epoch_end: Callable | None = None,
+    on_epoch_end_factory: Callable | None = None,
     post_run_fn: Callable | None = None,
     config: dict | None = None,
     train_kwargs: dict | None = None,
@@ -155,6 +163,7 @@ def run_variant_experiment(
         detect_fn: Inference callable matching ``detect(model, images, layer=...)``.
         forward_fn: Optional custom training forward hook.
         on_epoch_end: Optional per-epoch diagnostic hook.
+        on_epoch_end_factory: Optional (output_dir, seed) -> epoch hook factory for per-seed artifacts.
         post_run_fn: Optional callback ``(output_dir, args, test_sets) -> None`` run inside ``tee_logs``.
         config: Hyperparameter dictionary persisted in checkpoints and summaries.
         train_kwargs: Extra keyword arguments forwarded to ``train_detr``.
@@ -164,6 +173,8 @@ def run_variant_experiment(
     Returns:
         Dictionary containing per-seed ``histories``, ``summaries``, and aggregated ``agg``.
     """
+    if on_epoch_end is not None and on_epoch_end_factory is not None:
+        raise ValueError("Pass either on_epoch_end or on_epoch_end_factory, not both")
     parser = argparse.ArgumentParser(description=variant_label)
     add_output_arguments(parser)
     args = parser.parse_args(argv)
@@ -187,7 +198,8 @@ def run_variant_experiment(
                 loss_fn=loss_fn,
                 detect_fn=detect_fn,
                 forward_fn=forward_fn,
-                on_epoch_end=on_epoch_end,
+                on_epoch_end=(on_epoch_end_factory(output_dir, seed)
+                              if on_epoch_end_factory is not None else on_epoch_end),
                 config=config,
                 extra_train=extra_train,
                 train_images=train_images,

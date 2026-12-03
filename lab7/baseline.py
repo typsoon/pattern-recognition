@@ -6,10 +6,14 @@ the reference JSON summaries and `results.csv` rows, and generate baseline figur
 
 from __future__ import annotations
 
-from evaluation import detect
+from functools import partial
+
+from dn_diagnostics import make_assignment_tracker
 from loss import detr_loss
-from network import TinyDETR
 from runner import load_baseline_detections, run_variant_experiment
+
+from evaluation import detect
+from network import TinyDETR
 
 VARIANT = "baseline"
 VARIANT_LABEL = "Baseline TinyDETR"
@@ -28,6 +32,7 @@ def main(argv: list | None = None) -> None:
         model_fn=TinyDETR,
         loss_fn=detr_loss,
         detect_fn=detect,
+        on_epoch_end_factory=partial(make_assignment_tracker, variant=VARIANT),
         config={"d": 128, "n_queries": 40, "n_encoder": 3, "n_decoder": 3},
         argv=argv,
         is_baseline=True,

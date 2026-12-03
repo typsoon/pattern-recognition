@@ -3,18 +3,17 @@
 Run: %run patch_a_dn.py --dn-weight 0.1
 The shared runner reports duplicates at score 0.3 on scattered/flock scenes.
 Use make_assignment_flip_hook() for either this model or a baseline training run
-on the same fixed training probe; epoch-one flip rate has no previous reference.
+on the same fixed validation probe; epoch-one flip rate has no previous reference.
 """
 from __future__ import annotations
 
 import argparse
 import math
-import weakref
 from functools import partial
 
 import torch
 import torch.nn.functional as F
-from loss import detr_loss, match
+from loss import detr_loss
 from torch import nn
 from torchvision.ops import generalized_box_iou_loss
 
@@ -153,45 +152,76 @@ def dn_loss(model_out, targets, *, dn_weight: float = 1.0):
 
 
 def make_assignment_flip_hook(probe_size=32):
-    """Track which matching query owns each GT on a fixed, unaugmented train probe.
+    """Use the same independent validation probe and tracker as Part 1."""
+    from dn_diagnostics import AssignmentTracker, make_validation_probe
+    images, objects, targets = make_validation_probe(probe_size)
+    return AssignmentTracker(images, targets, objects=objects)
 
-    Pass the same hook factory to baseline train_detr(on_epoch_end=...) for a
-    comparable baseline curve. State resets for each newly constructed model/seed.
-    """
-    previous_model, previous = None, None
-    probe = None
 
-    @torch.no_grad()
-    def on_epoch_end(epoch, model, entry):
-        nonlocal previous_model, previous, probe
-        if probe is None:
-            from common import load_datasets
-            images, _, targets, _ = load_datasets()
-            probe = images[:probe_size], _targets(targets[:probe_size])
-        if previous_model is None or previous_model() is not model:
-            previous_model, previous = weakref.ref(model), None
-        images, targets = probe
-        was_training = model.training
-        try:
-            model.eval()
-            logits, boxes = model(images)[-1]
-            _image, query, obj = match(logits, boxes, targets)
-            current = torch.full((sum(len(t[0]) for t in targets),), -1, device=logits.device)
-            current[obj] = query
-            metrics: dict[str, int | float] = {"assignment_probe_objects": current.numel()}
-            if previous is not None:
-                eligible = (previous >= 0) & (current >= 0)
-                metrics["assignment_flip_rate"] = (float((current[eligible] != previous[eligible]).float().mean().item())
-                                                    if eligible.any() else 0.0)
-            previous = current
-            return metrics
-        finally:
-            model.train(was_training)
+def run_dn_diagnostics(output_dir, *, variant=VARIANT, seed=0, model_fn=build_model,
+                       test_sets=None, show=True):
+    """Post-run DN/baseline comparisons, using the same artifact layout as B/C."""
+    from pathlib import Path
 
-    return on_epoch_end
+    import matplotlib.pyplot as plt
+    from dn_diagnostics import layer_diagnostics, load_assignment_trace
+
+    from checkpointing import checkpoint_paths, load_checkpoint
+    from common import load_datasets
+    from experiment_utils import atomic_json_save
+    from plots import VARIANT_COLORS, save_and_show
+
+    output_dir = Path(output_dir)
+    if test_sets is None:
+        _, _, _, test_sets = load_datasets()
+    payload: dict = {"variant": variant, "seed": seed, "methods": {}}
+    for name, factory in ((variant, model_fn), ("baseline", TinyDETR)):
+        checkpoint = checkpoint_paths(output_dir, name, seed)["ckpt"]
+        if not checkpoint.is_file():
+            if name == variant:
+                raise FileNotFoundError(f"Missing Task A checkpoint for diagnostics: {checkpoint}")
+            print(f"Baseline comparison unavailable: no checkpoint at {checkpoint}")
+            continue
+        model, _ = load_checkpoint(checkpoint, factory)
+        trace = load_assignment_trace(output_dir, name, seed)
+        payload["methods"][name] = {
+            "layers": layer_diagnostics(model, test_sets),
+            "assignment_curve": [{"epoch": r["epoch"], "flip_rate": r.get("flip_rate")} for r in trace],
+        }
+        del model
+    fig, axes = plt.subplots(1, 3, figsize=(15, 4.8))
+    methods = payload["methods"]
+    width = .35 if len(methods) > 1 else .6
+    for index, (name, measurements) in enumerate(methods.items()):
+        label = "Baseline" if name == "baseline" else variant
+        color = VARIANT_COLORS["baseline" if name == "baseline" else VARIANT]
+        curve = [r for r in measurements["assignment_curve"] if r["flip_rate"] is not None]
+        if curve:
+            axes[0].plot([r["epoch"] for r in curve], [r["flip_rate"] for r in curve], label=label, color=color)
+        positions = [split + (index - (len(methods) - 1) / 2) * width for split in range(2)]
+        for axis, key in zip(axes[1:], ("mAP", "duplicates_per_object")):
+            axis.bar(positions, [measurements["layers"][split][-1][key] for split in ("scattered", "flock")],
+                     width=width, label=label, color=color)
+            axis.set_xticks([0, 1], ["Scattered", "Flock"])
+        print(f"[{variant} DN diagnostics seed={seed}] {name}: "
+              f"duplicates/object = {[measurements['layers'][s][-1]['duplicates_per_object'] for s in ('scattered', 'flock')]}")
+    axes[0].set(xlabel="Epoch", ylabel="Assignment flip rate", ylim=(0, 1), title="Fixed validation probe")
+    axes[1].set(ylabel="mAP@0.5 (%)", title="Fixed evaluate(), no NMS")
+    axes[2].set(ylabel="Duplicates per GT object", title="Score >= 0.3, IoU >= 0.5")
+    if not axes[0].lines:
+        axes[0].text(.05, .5, "Epoch traces unavailable\nUse --force-retrain to record them", transform=axes[0].transAxes)
+    handles, labels = axes[1].get_legend_handles_labels()
+    fig.legend(handles, labels, loc="upper center", bbox_to_anchor=(.5, 1.02), ncol=len(labels), frameon=False)
+    fig.tight_layout(rect=(0, 0, 1, .9))
+    path = output_dir / "figures" / f"{variant}_dn_diagnostics_seed{seed}.png"
+    save_and_show(fig, path, show=show)
+    atomic_json_save(output_dir / f"{variant}_dn_diagnostics_seed{seed}.json", payload)
+    print(f"Saved {variant} DN diagnostic figure: {path}")
+    return payload
 
 
 def main(argv=None):
+    from dn_diagnostics import make_assignment_tracker
     from runner import run_variant_experiment
 
     from evaluation import detect
@@ -208,13 +238,13 @@ def main(argv=None):
         model_fn=build_model if enabled else TinyDETR,
         loss_fn=partial(dn_loss, dn_weight=args.dn_weight), detect_fn=detect,
         forward_fn=dn_forward if enabled else None,
-        on_epoch_end=make_assignment_flip_hook(),
+        on_epoch_end_factory=partial(make_assignment_tracker, variant=variant),
+        post_run_fn=lambda out_dir, run_args, test_sets: run_dn_diagnostics(
+            out_dir, variant=variant, seed=run_args.seeds[0],
+            model_fn=build_model if enabled else TinyDETR, test_sets=test_sets),
         config={**DEFAULT_CONFIG, "dn_weight": args.dn_weight}, argv=remaining,
     )
 
 
 if __name__ == "__main__":
     main()
-
-# %%
-# %%

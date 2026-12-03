@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import argparse
-from collections.abc import Iterator
 import csv
 import json
 import os
@@ -11,8 +10,9 @@ import random
 import statistics
 import sys
 import tempfile
+from collections.abc import Iterator
 from contextlib import contextmanager
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 import numpy as np
@@ -190,7 +190,7 @@ def tee_logs(log_path: Path | str) -> Iterator:
     log_path.parent.mkdir(parents=True, exist_ok=True)
     original_stdout = sys.stdout
     with log_path.open("a", encoding="utf-8") as log_stream:
-        stamp = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
+        stamp = datetime.now(UTC).strftime("%Y-%m-%d %H:%M:%S UTC")
         log_stream.write(f"\n===== Run started: {stamp} =====\n")
         log_stream.flush()
         # Temporarily tee sys.stdout so Colab outputs also persist in Drive if the runtime disconnects.
@@ -360,11 +360,12 @@ def load_all_summaries(output_dir: Path | str) -> dict:
             continue
         data = json.loads(path.read_text(encoding="utf-8"))
         variant = data.get("variant")
-        if not variant:
+        # B/C/A diagnostic JSONs also contain variant/seed; aggregate only canonical run summaries.
+        if not variant or path.stem != f"{variant}_seed{data.get('seed')}":
             continue
         grouped.setdefault(variant, []).append(data)
-    for variant in grouped:
-        grouped[variant].sort(key=lambda item: int(item.get("seed", 0)))
+    for summaries in grouped.values():
+        summaries.sort(key=lambda item: int(item.get("seed", 0)))
     return grouped
 
 
@@ -405,7 +406,7 @@ def _build_result_row(summary: dict, *, note: str = "") -> dict:
         "flock_mAP_nms07": f"{float(mAP_nms_07.get('flock', 0.0)):.1f}",
         "scattered_dup_rate": f"{float(dup_rate.get('scattered', 0.0)):.4f}",
         "flock_dup_rate": f"{float(dup_rate.get('flock', 0.0)):.4f}",
-        "timestamp": summary.get("timestamp", datetime.now(timezone.utc).isoformat()),
+        "timestamp": summary.get("timestamp", datetime.now(UTC).isoformat()),
         "note": note,
     }
 
