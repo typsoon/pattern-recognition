@@ -1,7 +1,6 @@
 """Person A: training-only DN queries; inference retains the unchanged TinyDETR path.
 
 Run: %run patch_a_dn.py --dn-weight 0.1
-Use sweep_dn_weight.py to choose between disabled DN and weights 0.1 / 1.0 on held-out training images.
 The shared runner reports duplicates at score 0.3 on scattered/flock scenes.
 Use make_assignment_flip_hook() for either this model or a baseline training run
 on the same fixed training probe; epoch-one flip rate has no previous reference.
