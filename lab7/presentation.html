@@ -884,6 +884,9 @@
                 <div class="kpi-sub">match_loss 4.56 vs base 3.56</div>
               </div>
             </div>
+            <div class="card accent-a" style="padding:.44rem .68rem; font-size:.77rem;">
+              <strong>21-Run Val Sweep (600 val · split_seed=2026):</strong> Plain <span class="mono">w=0</span> (<strong>87.7 / 41.4</strong>, match_loss <strong>3.70</strong>) beats every <span class="mono">w&gt;0</span> (<span class="mono">0.025</span>: 87.5/40.3 → <span class="mono">0.1</span>: 87.3/39.4 → <span class="mono">1.0</span>: 72.2/19.9, match_loss <strong>4.70</strong>) — monotonic 30-epoch interference.
+            </div>
           </div>
           <div class="fig-card">
             <div class="fig-head">
@@ -920,10 +923,10 @@
           </div>
         </div>
       </div>
-      <div class="slide-foot"><span>Diagnosis: 3 DN groups + w_dn=1.0 consume 30-epoch capacity; 0.1 center noise &lt; 1 px on tiny flocks</span><span>06 / 12</span></div>
+      <div class="slide-foot"><span>Test: w=1.0 capacity drain + &lt;1 px noise on 6–11 px flocks; Val sweep: w&gt;0 monotonically hurts flock &amp; matching loss</span><span>06 / 12</span></div>
       <aside class="speaker-notes" hidden>
-        <div class="cue">Point to the left Baseline-vs-Patch A bar/layer SVG (79.5 vs 89.9 sc; 19.4 vs 43.7 fl), then compare the top Baseline row against the bottom Patch A row in the paired detection panel (Scattered tab visible).</div>
-        <div class="script">Stabilizing early matching did not improve final detection inside our 30-epoch budget. Across three seeds, scattered mAP drops 10.5 points to 79.5 percent, duplicates rise to 0.69, and flock collapses by 24 points to 19.4 percent. Notice two concrete causes in our curves and visual rows. First, adding three denoising groups with weight 1.0 doubles decoder tokens and slows training by 20 percent, leaving matching loss at 4.56 versus baseline's 3.56—denoising competes for gradient capacity rather than accelerating convergence in thirty epochs. Second, relative 0.1 center noise on 6-to-11-pixel flock boxes shifts targets by under one pixel, turning denoising into trivial near-identity copying that fails to sharpen dense crowd discrimination.</div>
+        <div class="cue">Point to the left Baseline-vs-Patch A bar/layer SVG (79.5 vs 89.9 sc; 19.4 vs 43.7 fl), tap the 21-run validation sweep card below it, then contrast Baseline (top) vs. Patch A (bottom) scenes.</div>
+        <div class="script">Stabilizing early matching did not improve final detection inside our 30-epoch budget. Across three test seeds at weight 1.0, scattered mAP drops 10.5 points to 79.5 percent, duplicates rise to 0.69, and flock falls 24 points to 19.4 percent. Adding three denoising groups doubles decoder tokens, slowing training 20 percent and leaving matching loss at 4.56 versus 3.56—while 0.1 center noise shifts tiny 6-to-11-pixel flock boxes under one pixel. To verify this isn't just mistuning, a 21-run held-out validation sweep from weight 0.025 to 1.0 confirms baseline weight zero stays best, as matching loss rises and flock degrades monotonically.</div>
         <div class="handoff">So stabilizing matching alone isn't enough under a short budget—next, Vitaliy will show what happens when we fix the classification loss and score calibration directly.</div>
       </aside>
     </section>
@@ -1199,7 +1202,7 @@
                 <td class="num">448 s</td>
               </tr>
               <tr>
-                <td><span class="dot" style="background:var(--patch-a)"></span><strong>Patch A</strong> (DN-DETR · Piotr)</td>
+                <td><span class="dot" style="background:var(--patch-a)"></span><strong>Patch A</strong> (DN w=1.0 · Piotr)</td>
                 <td class="num">79.5 ± 4.3</td>
                 <td class="num">92.7 (+13.3)</td>
                 <td class="num delta-neg">-10.5</td>
@@ -1437,7 +1440,7 @@
       const QA_LIST = [
         ["Q1 · Why does detect() emit duplicates when bg prob is high?", "detect() slices logits.softmax(-1)[..., :C].max(-1), ignoring index C. AP ranks all boxes >0.01, so duplicates hurt until outranked."],
         ["Q2 · Why keep no_object_weight=0.1 if it starves negatives?", "With 2–28 objs per 40 queries, w=1.0 crushes pos/dup grad ratio to 0.12x (collapse risk); w=0.1 lifts it to 1.24x but under-penalizes 552 dup slots."],
-        ["Q3 · Why did Patch A hurt (-10.5 sc) despite cutting flips?", "3 DN groups double decoder tokens under 30-epoch budget (match_loss stops at 4.56 vs 3.56; +20% time), and 0.1 center noise is <1 px on tiny flocks."],
+        ["Q3 · Why did Patch A hurt (-10.5 sc) despite cutting flips?", "3 DN groups double decoder tokens under 30-epoch budget (match_loss 4.56 vs 3.56; +20% time) and 0.1 center noise is <1 px on tiny flocks. A 21-run held-out val sweep (600 val, split_seed=2026) confirms plain w=0 (87.7/41.4, loss 3.70) beats all w>0 (0.025: 87.5/40.3, 0.1: 87.3/39.4, 1.0: 72.2/19.9, loss 4.70)."],
         ["Q4 · Why did Patch B raise mAP when dup@0.3 stayed ~0.50?", "dup@0.3 is an unranked count threshold; VFL target y_c=IoU lifts score-IoU Pearson r (0.55→0.75 sc, 0.16→0.42 fl), pushing duplicates below primaries in AP rank."],
         ["Q5 · Why did Patch C crush Scattered (98.1%) but hit 21.4% on Flock?", "Flock NMS@0.7 is also 21.5% (+0.1 gap), proving recall failure rather than duplicates: 40 global grid anchors (~15.4 px spacing) cannot tile packed 6–11 px clusters."],
         ["Q6 · Why inverse_sigmoid + delta + sigmoid and .detach()?", "Unbounded logit updates keep refined boxes in (0, 1) without zero-gradient clamping; .detach() stabilizes layer-to-layer supervision (9.60→2.28→0.25 px)."],
