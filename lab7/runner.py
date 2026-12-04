@@ -25,22 +25,6 @@ from plots import plot_detections
 from training import train_detr
 
 
-def load_baseline_detections(
-    output_dir: Path | str,
-    test_sets: dict,
-    *,
-    seed: int = 0,
-    n: int = 4,
-    baseline_variant: str = "baseline",
-    detect_fn: Callable = detect,
-) -> dict | None:
-    """Load cached baseline weights and run inference on ``n`` scenes per split."""
-    model = load_eval_model(output_dir, baseline_variant, seed, TinyDETR)
-    if model is None:
-        return None
-    return {split: detect_fn(model, images[:n]) for split, (images, _) in test_sets.items()}
-
-
 def _print_variant_summary(variant: str, agg: dict, baseline_summaries: list) -> None:
     """Print aggregated multi-seed metrics and optional deltas relative to baseline."""
     delta_txt = ""
@@ -122,7 +106,12 @@ def run_variant_experiment(
     baseline_summaries = [] if is_baseline else load_all_summaries(output_dir).get("baseline", [])
     _print_variant_summary(variant, agg, baseline_summaries)
 
-    baseline_dets = None if is_baseline else load_baseline_detections(output_dir, test_sets, seed=0, n=4)
+    baseline_dets = None
+    if not is_baseline:
+        base_model = load_eval_model(output_dir, "baseline", 0, TinyDETR)
+        if base_model is not None:
+            baseline_dets = {split: detect(base_model, images[:4]) for split, (images, _) in test_sets.items()}
+
     saved_figs = []
     for split in ("scattered", "flock"):
         images, objects = test_sets[split]

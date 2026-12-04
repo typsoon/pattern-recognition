@@ -20,16 +20,14 @@ from runner import run_variant_experiment
 
 VARIANT = "patch_c_spatial_refine"
 VARIANT_LABEL = "Patch C (2D Anchors + Refine)"
-DEFAULT_CONFIG = {
-    "d": 128,
-    "n_queries": 40,
-    "n_encoder": 3,
-    "n_decoder": 3,
-    "heads": 8,
-    "dropout": 0.1,
-    "init_box_size": 0.15,
-    "temperature": 10000.0,
-}
+D = 128
+N_QUERIES = 40
+N_ENCODER = 3
+N_DECODER = 3
+HEADS = 8
+DROPOUT = 0.1
+INIT_BOX_SIZE = 0.15
+TEMPERATURE = 10000.0
 
 
 def inverse_sigmoid(x: torch.Tensor, eps: float = 1e-5) -> torch.Tensor:
@@ -39,7 +37,7 @@ def inverse_sigmoid(x: torch.Tensor, eps: float = 1e-5) -> torch.Tensor:
     return torch.log(x_fp32 / (1.0 - x_fp32))
 
 
-def make_grid_anchors(n_queries: int, init_box_size: float = 0.15) -> torch.Tensor:
+def make_grid_anchors(n_queries: int, init_box_size: float) -> torch.Tensor:
     """Create a uniform 2D grid of initial 4D anchor boxes ``(cx, cy, w, h)`` in ``(0, 1)``."""
     rows = max(r for r in range(1, math.isqrt(n_queries) + 1) if n_queries % r == 0)
     cols = n_queries // rows
@@ -47,17 +45,15 @@ def make_grid_anchors(n_queries: int, init_box_size: float = 0.15) -> torch.Tens
     xs = (torch.arange(cols, dtype=torch.float32) + 0.5) / cols
     grid_y, grid_x = torch.meshgrid(ys, xs, indexing="ij")
     centers = torch.stack([grid_x.reshape(-1), grid_y.reshape(-1)], dim=-1)
-    sizes = torch.full((n_queries, 2), float(min(max(init_box_size, 0.02), 0.98)), dtype=torch.float32)
+    sizes = torch.full((n_queries, 2), init_box_size, dtype=torch.float32)
     return torch.cat([centers, sizes], dim=-1)
 
 
-def gen_sineembed_for_position(boxes: torch.Tensor, d: int, *, temperature: float = 10000.0) -> torch.Tensor:
+def gen_sineembed_for_position(boxes: torch.Tensor, d: int) -> torch.Tensor:
     """Encode 4D normalized boxes ``(cx, cy, w, h)`` into ``d``-dim sinusoidal embeddings."""
-    if d % 8 != 0:
-        raise ValueError(f"Embedding dimension d must be divisible by 8 (got {d}).")
     half_dim = d // 8
-    # Compute frequencies in fp32 so high powers of `temperature` stay accurate under AMP.
-    freq = temperature ** (torch.arange(half_dim, device=boxes.device, dtype=torch.float32) / half_dim)
+    # Compute frequencies in fp32 so high powers of temperature stay accurate under AMP.
+    freq = TEMPERATURE ** (torch.arange(half_dim, device=boxes.device, dtype=torch.float32) / half_dim)
     pos = boxes.float().unsqueeze(-1) * (2.0 * math.pi) / freq  # (B, Q, 4, d // 8)
     return torch.cat([pos.sin(), pos.cos()], dim=-1).flatten(2).to(boxes.dtype)
 
@@ -74,7 +70,7 @@ def _make_box_head(d: int) -> nn.Sequential:
 class SpatialDecoderLayer(nn.Module):
     """DETR decoder layer injecting query/memory positional embeddings into Q and K."""
 
-    def __init__(self, d: int, heads: int = 8, dropout: float = 0.1) -> None:
+    def __init__(self, d: int, heads: int, dropout: float) -> None:
         super().__init__()
         self.self_attn = nn.MultiheadAttention(d, heads, dropout=dropout, batch_first=True)
         self.cross_attn = nn.MultiheadAttention(d, heads, dropout=dropout, batch_first=True)
@@ -102,52 +98,41 @@ class SpatialDecoderLayer(nn.Module):
 class SpatialRefineDETR(nn.Module):
     """TinyDETR upgraded with 4D spatial anchor queries and iterative logit-space refinement."""
 
-    def __init__(
-        self,
-        d: int = DEFAULT_CONFIG["d"],
-        n_queries: int = DEFAULT_CONFIG["n_queries"],
-        n_encoder: int = DEFAULT_CONFIG["n_encoder"],
-        n_decoder: int = DEFAULT_CONFIG["n_decoder"],
-        heads: int = DEFAULT_CONFIG["heads"],
-        dropout: float = DEFAULT_CONFIG["dropout"],
-        init_box_size: float = DEFAULT_CONFIG["init_box_size"],
-        temperature: float = DEFAULT_CONFIG["temperature"],
-    ) -> None:
+    def __init__(self) -> None:
         super().__init__()
-        self.d, self.n_queries, self.n_decoder, self.temperature = int(d), int(n_queries), int(n_decoder), float(temperature)
-
         # Split TinyDETR's backbone at stride-4 (32x32) and stride-8 (16x16) for lossless skip fusion.
-        self.stem_s4 = nn.Sequential(*conv(3, 32, 1), *conv(32, 64, 2), *conv(64, 64, 1), *conv(64, 128, 2), *conv(128, 128, 1))
+        self.stem_s4 = nn.Sequential(
+            *conv(3, 32, 1), *conv(32, 64, 2), *conv(64, 64, 1), *conv(64, 128, 2), *conv(128, 128, 1)
+        )
         self.stage_s8 = nn.Sequential(*conv(128, 256, 2), *conv(256, 256, 1))
-        self.proj_s8 = nn.Conv2d(256, d, 1)
+        self.proj_s8 = nn.Conv2d(256, D, 1)
         # Space-to-depth folds 2x2 stride-4 neighborhoods into 16x16 without losing small-object cues.
-        self.s4_fuse = nn.Sequential(nn.PixelUnshuffle(2), nn.Conv2d(128 * 4, d, 1, bias=False), nn.BatchNorm2d(d), nn.ReLU())
+        self.s4_fuse = nn.Sequential(
+            nn.PixelUnshuffle(2), nn.Conv2d(128 * 4, D, 1, bias=False), nn.BatchNorm2d(D), nn.ReLU()
+        )
 
-        self.register_buffer("position", sine_encoding(SIZE // 8, d))
-        self.encoder = nn.TransformerEncoder(nn.TransformerEncoderLayer(d, heads, 4 * d, dropout, batch_first=True), n_encoder)
+        self.register_buffer("position", sine_encoding(SIZE // 8, D))
+        self.encoder = nn.TransformerEncoder(
+            nn.TransformerEncoderLayer(D, HEADS, 4 * D, DROPOUT, batch_first=True), N_ENCODER
+        )
 
-        init_anchors = make_grid_anchors(n_queries, init_box_size=init_box_size)
-        self.register_buffer("init_anchors", init_anchors)
         # Parameterize learnable anchors in logit space so AdamW updates stay strictly inside (0, 1).
-        self.ref_point_logits = nn.Parameter(inverse_sigmoid(init_anchors))
+        self.ref_point_logits = nn.Parameter(inverse_sigmoid(make_grid_anchors(N_QUERIES, INIT_BOX_SIZE)))
         # Zero-init content queries so early decoder cross-attention follows the 2D spatial grid.
-        self.query_embed = nn.Parameter(torch.zeros(n_queries, d))
-        self.ref_point_mlp = nn.Sequential(nn.Linear(d, d), nn.ReLU(), nn.Linear(d, d))
+        self.query_embed = nn.Parameter(torch.zeros(N_QUERIES, D))
+        self.ref_point_mlp = nn.Sequential(nn.Linear(D, D), nn.ReLU(), nn.Linear(D, D))
 
-        self.decoder = nn.ModuleList([SpatialDecoderLayer(d, heads, dropout) for _ in range(n_decoder)])
-        self.norm = nn.LayerNorm(d)
-        self.class_head = nn.Linear(d, C + 1)
-        self.box_head = nn.ModuleList([_make_box_head(d) for _ in range(n_decoder)])
-
-    def _encode_image(self, images: torch.Tensor) -> torch.Tensor:
-        """Extract 16x16 image tokens with stride-4 skip fusion and run the encoder."""
-        feat_s4 = self.stem_s4(images.float() / 255.0 - 0.5)
-        feat = self.proj_s8(self.stage_s8(feat_s4)) + self.s4_fuse(feat_s4)
-        return self.encoder(feat.flatten(2).transpose(1, 2) + self.position)
+        self.decoder = nn.ModuleList([SpatialDecoderLayer(D, HEADS, DROPOUT) for _ in range(N_DECODER)])
+        self.norm = nn.LayerNorm(D)
+        self.class_head = nn.Linear(D, C + 1)
+        self.box_head = nn.ModuleList([_make_box_head(D) for _ in range(N_DECODER)])
 
     def forward(self, images: torch.Tensor) -> list:
         """Run end-to-end detection with iterative logit-space box refinement."""
-        memory = self._encode_image(images)
+        feat_s4 = self.stem_s4(images.float() / 255.0 - 0.5)
+        feat = self.proj_s8(self.stage_s8(feat_s4)) + self.s4_fuse(feat_s4)
+        memory = self.encoder(feat.flatten(2).transpose(1, 2) + self.position)
+
         batch_size = len(images)
         ref_boxes = self.ref_point_logits.sigmoid().unsqueeze(0).expand(batch_size, -1, -1)
         h = self.query_embed.unsqueeze(0).expand(batch_size, -1, -1)
@@ -155,7 +140,7 @@ class SpatialRefineDETR(nn.Module):
 
         outputs = []
         for layer_idx, layer in enumerate(self.decoder):
-            query_pos = self.ref_point_mlp(gen_sineembed_for_position(ref_boxes, self.d, temperature=self.temperature))
+            query_pos = self.ref_point_mlp(gen_sineembed_for_position(ref_boxes, D))
             h = layer(h, memory, query_pos=query_pos, memory_pos=memory_pos)
             z = self.norm(h)
             delta = self.box_head[layer_idx](z)
@@ -167,20 +152,23 @@ class SpatialRefineDETR(nn.Module):
         return outputs
 
 
-def build_model(**kwargs) -> nn.Module:
-    """Construct a DAB-style DETR model with 2D spatial anchors and iterative refinement."""
-    return SpatialRefineDETR(**kwargs)
-
-
 def main(argv: list | None = None) -> None:
     """Run standardized multi-seed training and evaluation for Patch C."""
     run_variant_experiment(
         variant=VARIANT,
         variant_label=VARIANT_LABEL,
-        model_fn=build_model,
+        model_fn=SpatialRefineDETR,
         loss_fn=detr_loss,
         detect_fn=detect,
-        config=DEFAULT_CONFIG,
+        config={
+            "d": D,
+            "n_queries": N_QUERIES,
+            "n_encoder": N_ENCODER,
+            "n_decoder": N_DECODER,
+            "heads": HEADS,
+            "dropout": DROPOUT,
+            "init_box_size": INIT_BOX_SIZE,
+        },
         argv=argv,
     )
 

@@ -4,7 +4,7 @@ Diagnoses why baseline TinyDETR (without NMS) emits duplicate predictions:
 1. Query specialization & spatial co-firing overlap (`scattered` and `flock`).
 2. Decoder layer-by-layer non-suppression (`mAP_no_nms` vs `NMS@0.7`).
 3. `no_object_weight=0.1` gradient starvation on unmatched duplicate queries.
-4. Object size, stride-8 neighbor spacing, and scene density breakdown.
+4. Object size breakdown (`6-11 px` vs medium vs large).
 """
 
 from __future__ import annotations
@@ -31,9 +31,10 @@ from experiment_utils import (
 from loss import match
 from network import TinyDETR
 
-DEFAULT_MIN_SCORE = 0.3
-DEFAULT_IOU_THRESHOLD = 0.5
-DEFAULT_PROBE_SIZE = 64
+MIN_SCORE = 0.3
+IOU_THRESHOLD = 0.5
+PROBE_SIZE = 64
+N_LAYERS = 3
 
 SIZE_BINS = (
     (12.0, "6-11 px (Flock)"),
@@ -50,13 +51,7 @@ def _assign_size_bin(size_px: float) -> str:
     return SIZE_BINS[-1][1]
 
 
-def analyze_query_specialization(
-    model: nn.Module,
-    test_sets: dict,
-    *,
-    min_score: float = DEFAULT_MIN_SCORE,
-    iou_threshold: float = DEFAULT_IOU_THRESHOLD,
-) -> dict:
+def analyze_query_specialization(model: nn.Module, test_sets: dict) -> dict:
     """Run Diagnostic 1: query receptive-field overlap and co-firing distance per split."""
     results = {}
     for split, (images, objects) in test_sets.items():
@@ -67,13 +62,13 @@ def analyze_query_specialization(
         n_queries = scores.shape[1]
 
         # Average each query's predicted center across active firings (or all firings if silent).
-        active = scores >= min_score
+        active = scores >= MIN_SCORE
         weights = torch.where(active.any(dim=0, keepdim=True), active.float(), torch.ones_like(scores))
         weights = weights / weights.sum(dim=0, keepdim=True)
         cx_px = (0.5 * (boxes_xyxy[..., 0] + boxes_xyxy[..., 2]) * weights).sum(dim=0)
         cy_px = (0.5 * (boxes_xyxy[..., 1] + boxes_xyxy[..., 3]) * weights).sum(dim=0)
 
-        summary = summarize_detections(dets, objects, min_score=min_score, iou_threshold=iou_threshold)
+        summary = summarize_detections(dets, objects, min_score=MIN_SCORE, iou_threshold=IOU_THRESHOLD)
         cofire = np.zeros((n_queries, n_queries), dtype=np.int64)
         n_hit = n_multi = 0
         for object_hits in summary["per_image_hits"]:
@@ -108,23 +103,16 @@ def analyze_query_specialization(
     return results
 
 
-def analyze_layer_suppression(
-    model: nn.Module,
-    test_sets: dict,
-    *,
-    n_layers: int = 3,
-    min_score: float = DEFAULT_MIN_SCORE,
-    iou_threshold: float = DEFAULT_IOU_THRESHOLD,
-) -> dict:
+def analyze_layer_suppression(model: nn.Module, test_sets: dict) -> dict:
     """Run Diagnostic 2: measure mAP and duplicate rates at each decoder layer."""
     results = {}
     for split, (images, objects) in test_sets.items():
         layer_rows = []
-        for layer_idx in range(n_layers):
+        for layer_idx in range(N_LAYERS):
             dets = detect(model, images, layer=layer_idx)
             map_no_nms = mAP_from_detections(dets, objects)
             map_nms = mAP_from_detections(apply_nms_to_detections(dets, nms_iou=0.7), objects)
-            dstats = summarize_detections(dets, objects, min_score=min_score, iou_threshold=iou_threshold)
+            dstats = summarize_detections(dets, objects, min_score=MIN_SCORE, iou_threshold=IOU_THRESHOLD)
             layer_rows.append(
                 {
                     "layer": layer_idx + 1,
@@ -140,14 +128,7 @@ def analyze_layer_suppression(
 
 
 @torch.no_grad()
-def analyze_gradient_starvation(
-    model: nn.Module,
-    probe_images: torch.Tensor,
-    probe_targets: list,
-    *,
-    min_score: float = DEFAULT_MIN_SCORE,
-    iou_threshold: float = DEFAULT_IOU_THRESHOLD,
-) -> dict:
+def analyze_gradient_starvation(model: nn.Module, probe_images: torch.Tensor, probe_targets: list) -> dict:
     """Run Diagnostic 3: quantify ``no_object_weight=0.1`` gradient starvation on duplicates."""
     model.eval()
     with torch.autocast("cuda", dtype=torch.float16):
@@ -165,11 +146,9 @@ def analyze_gradient_starvation(
     fg_scores, fg_labels = probs_all[..., :C].max(-1)
     is_dup = torch.zeros(logits.shape[:2], dtype=torch.bool, device=logits.device)
     for idx, (gt_labels, gt_boxes) in enumerate(probe_targets):
-        if len(gt_labels) == 0:
-            continue
         ious = box_iou(corners(boxes[idx]), corners(gt_boxes.float()))
         best_same_iou = ious.masked_fill(fg_labels[idx][:, None] != gt_labels[None, :], 0.0).max(dim=1).values
-        is_dup[idx] = (~is_matched[idx]) & (best_same_iou >= iou_threshold) & (fg_scores[idx] >= min_score)
+        is_dup[idx] = (~is_matched[idx]) & (best_same_iou >= IOU_THRESHOLD) & (fg_scores[idx] >= MIN_SCORE)
 
     probs_flat, target_flat = probs_all.flatten(0, 1), target_class.flatten()
     one_hot = F.one_hot(target_flat, num_classes=C + 1).float()
@@ -207,18 +186,12 @@ def analyze_gradient_starvation(
     }
 
 
-def analyze_scale_vs_fundamental(
-    model: nn.Module,
-    test_sets: dict,
-    *,
-    min_score: float = DEFAULT_MIN_SCORE,
-    iou_threshold: float = DEFAULT_IOU_THRESHOLD,
-) -> dict:
+def analyze_scale_vs_fundamental(model: nn.Module, test_sets: dict) -> dict:
     """Run Diagnostic 4: break down recall and duplicate hits by object size."""
     counts = {label: [0, 0, 0] for _, label in SIZE_BINS}  # [n_objects, n_detected, n_multi]
     for _, (images, objects) in test_sets.items():
         dets = detect(model, images, layer=-1, min_score=0.0)
-        summary = summarize_detections(dets, objects, min_score=min_score, iou_threshold=iou_threshold)
+        summary = summarize_detections(dets, objects, min_score=MIN_SCORE, iou_threshold=IOU_THRESHOLD)
         for obj, object_hits in zip(objects, summary["per_image_hits"]):
             true_boxes = obj[0].detach().cpu().float()
             sizes_px = 0.5 * ((true_boxes[:, 2] - true_boxes[:, 0]) + (true_boxes[:, 3] - true_boxes[:, 1]))
@@ -290,12 +263,8 @@ def _print_part1_report(report: dict) -> None:
     print("=" * 72 + "\n")
 
 
-def run_diagnostics(output_dir: Path, args: argparse.Namespace) -> None:
+def run_diagnostics(output_dir: Path, seed: int) -> None:
     """Load the cached baseline checkpoint, run all 4 Part 1 diagnostics, and save JSON."""
-    seed = int(args.seeds[0]) if args.seeds else 0
-    min_score = float(args.min_score)
-    probe_size = int(args.probe_size)
-
     model = load_eval_model(output_dir, "baseline", seed, TinyDETR)
     if model is None:
         raise FileNotFoundError(f"Missing baseline checkpoint for seed={seed}; run baseline.py first.")
@@ -303,14 +272,12 @@ def run_diagnostics(output_dir: Path, args: argparse.Namespace) -> None:
     train_images, _, train_targets, test_sets = load_datasets()
     report = {
         "seed": seed,
-        "min_score": min_score,
-        "probe_size": probe_size,
-        "query_specialization": analyze_query_specialization(model, test_sets, min_score=min_score),
-        "layer_suppression": analyze_layer_suppression(model, test_sets, min_score=min_score),
+        "query_specialization": analyze_query_specialization(model, test_sets),
+        "layer_suppression": analyze_layer_suppression(model, test_sets),
         "gradient_starvation": analyze_gradient_starvation(
-            model, train_images[:probe_size], train_targets[:probe_size], min_score=min_score
+            model, train_images[:PROBE_SIZE], train_targets[:PROBE_SIZE]
         ),
-        "scale_vs_fundamental": analyze_scale_vs_fundamental(model, test_sets, min_score=min_score),
+        "scale_vs_fundamental": analyze_scale_vs_fundamental(model, test_sets),
     }
     report_path = output_dir / "part1_diagnostics.json"
     save_json(report_path, report)
@@ -322,12 +289,10 @@ def main(argv: list | None = None) -> None:
     """Parse CLI arguments, prepare output paths, and launch Part 1 diagnostics."""
     parser = argparse.ArgumentParser(description="Task 7 Part 1: Duplicate detection diagnostics.")
     add_output_arguments(parser, default_seeds=(0,))
-    parser.add_argument("--min-score", type=float, default=DEFAULT_MIN_SCORE, help="Score cutoff for duplicate probes.")
-    parser.add_argument("--probe-size", type=int, default=DEFAULT_PROBE_SIZE, help="Batch size for gradient probes.")
     args = parser.parse_args(argv)
 
     output_dir = prepare_output_dir(args.output_dir, mount_drive=not args.no_drive_mount)
-    run_diagnostics(output_dir, args)
+    run_diagnostics(output_dir, int(args.seeds[0]))
 
 
 if __name__ == "__main__":

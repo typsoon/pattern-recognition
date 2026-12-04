@@ -17,6 +17,10 @@ import torch
 from evaluation import classify_detections
 from experiment_utils import order_variants, summarize_seeds
 
+MIN_SCORE = 0.3
+IOU_THRESHOLD = 0.5
+N_VISUAL = 4
+
 VARIANT_COLORS = {
     "baseline": "#4b5563",
     "patch_a_dn": "#2563eb",
@@ -30,10 +34,9 @@ def finalize_figure(
     *,
     title: str = "",
     save_path: Path | str | None = None,
-    show: bool = True,
     handles: list | None = None,
 ) -> Path | None:
-    """Place legend above subplots, save to disk if requested, and optionally display."""
+    """Place legend above subplots, save to disk, show inline, and close."""
     if handles:
         fig.legend(
             handles=handles,
@@ -53,21 +56,12 @@ def finalize_figure(
         saved = Path(save_path)
         saved.parent.mkdir(parents=True, exist_ok=True)
         fig.savefig(saved, dpi=150, bbox_inches="tight")
-    if show:
-        plt.show()
+    plt.show()
     plt.close(fig)
     return saved
 
 
-def _draw_scene_detections(
-    ax: plt.Axes,
-    image: torch.Tensor,
-    obj: tuple,
-    det: dict,
-    *,
-    min_score: float = 0.3,
-    iou_threshold: float = 0.5,
-) -> dict:
+def _draw_scene_detections(ax: plt.Axes, image: torch.Tensor, obj: tuple, det: dict) -> dict:
     """Render one scene with ground-truth boxes and color-coded detection classifications."""
     ax.imshow(image.permute(1, 2, 0).detach().cpu())
     ax.set_xticks([])
@@ -79,7 +73,7 @@ def _draw_scene_detections(
             )
         )
 
-    info = classify_detections(det, obj, min_score=min_score, iou_threshold=iou_threshold)
+    info = classify_detections(det, obj, min_score=MIN_SCORE, iou_threshold=IOU_THRESHOLD)
     style_map = {
         "false_positive": ("#f97316", ":", 1.3, 2),
         "duplicate": ("#ef4444", "-", 1.6, 3),
@@ -112,27 +106,16 @@ def plot_detections(
     rows: list,
     *,
     title: str = "",
-    min_score: float = 0.3,
-    iou_threshold: float = 0.5,
-    n: int = 4,
     save_path: Path | str | None = None,
-    show: bool = True,
 ) -> Path | None:
     """Render 1 or more rows of detection visualizations on aligned test scenes."""
     n_rows = len(rows)
-    n = min(n, len(images), len(objects), *(len(dets) for _, dets in rows))
+    n = min(N_VISUAL, len(images), len(objects), *(len(dets) for _, dets in rows))
     fig, axes = plt.subplots(n_rows, n, figsize=(3.9 * n, 4.2 * n_rows), squeeze=False)
     for r_idx, (row_label, dets) in enumerate(rows):
         for c_idx in range(n):
             ax = axes[r_idx, c_idx]
-            info = _draw_scene_detections(
-                ax,
-                images[c_idx],
-                objects[c_idx],
-                dets[c_idx],
-                min_score=min_score,
-                iou_threshold=iou_threshold,
-            )
+            info = _draw_scene_detections(ax, images[c_idx], objects[c_idx], dets[c_idx])
             ax.set_title(
                 f"{info['n_objects']} obj · {info['n_kept']} det ({info['n_duplicates']} dup)",
                 fontsize=9.5,
@@ -146,21 +129,19 @@ def plot_detections(
         mpatches.Patch(edgecolor="#ef4444", facecolor="none", linewidth=1.8, label="Duplicate box"),
         mpatches.Patch(edgecolor="#f97316", facecolor="none", linestyle=":", linewidth=1.6, label="False positive"),
     ]
-    return finalize_figure(fig, title=title, save_path=save_path, show=show, handles=handles)
+    return finalize_figure(fig, title=title, save_path=save_path, handles=handles)
 
 
 def plot_all_variants_comparison(
     summaries_by_variant: dict,
     *,
-    baseline_key: str = "baseline",
     save_path: Path | str | None = None,
-    show: bool = True,
 ) -> Path | None:
     """Compare all available Task 7 variants side by side (mAP, NMS gap, and duplicate rate)."""
     if not summaries_by_variant:
         raise ValueError("No summaries provided for cross-variant comparison.")
 
-    ordered = order_variants(summaries_by_variant, baseline_key=baseline_key)
+    ordered = order_variants(summaries_by_variant)
     aggs = [summarize_seeds(summaries_by_variant[k]) for k in ordered]
     colors = [VARIANT_COLORS.get(k, "#7c3aed") for k in ordered]
     labels = [f"{a['variant']}\n(n={a['n_seeds']})" for a in aggs]
@@ -231,6 +212,5 @@ def plot_all_variants_comparison(
         fig,
         title="Task 7 — Cross-Variant Comparison (mAP@0.5 & Duplicate Suppression)",
         save_path=save_path,
-        show=show,
         handles=handles,
     )

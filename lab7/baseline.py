@@ -9,11 +9,10 @@ from __future__ import annotations
 from evaluation import detect
 from loss import detr_loss
 from network import TinyDETR
-from runner import load_baseline_detections, run_variant_experiment
+from runner import run_variant_experiment
 
 VARIANT = "baseline"
 VARIANT_LABEL = "Baseline TinyDETR"
-__all__ = ["VARIANT", "VARIANT_LABEL", "load_baseline_detections", "main"]
 
 
 def main(argv: list | None = None) -> None:

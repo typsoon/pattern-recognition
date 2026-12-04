@@ -22,7 +22,6 @@ def add_output_arguments(
     parser: argparse.ArgumentParser,
     *,
     default_seeds: tuple = (0, 1, 2),
-    default_epochs: int = 30,
 ) -> argparse.ArgumentParser:
     """Register standard CLI arguments shared across Task 7 scripts."""
     parser.add_argument(
@@ -46,8 +45,8 @@ def add_output_arguments(
     parser.add_argument(
         "--epochs",
         type=int,
-        default=default_epochs,
-        help=f"Training epochs per run (default: {default_epochs}; Part 2 max is 30).",
+        default=30,
+        help="Training epochs per run (default: 30; Part 2 max is 30).",
     )
     parser.add_argument(
         "--force-retrain",
@@ -116,11 +115,11 @@ def load_all_summaries(output_dir: Path | str) -> dict:
     return grouped
 
 
-def order_variants(variants: list | set | dict, baseline_key: str = "baseline") -> list:
-    """Return variant names with ``baseline_key`` first (when present), then sorted."""
+def order_variants(variants: list | set | dict) -> list:
+    """Return variant names with ``baseline`` first (when present), then sorted."""
     keys = list(variants)
-    ordered = [baseline_key] if baseline_key in keys else []
-    ordered.extend(k for k in sorted(keys) if k != baseline_key)
+    ordered = ["baseline"] if "baseline" in keys else []
+    ordered.extend(k for k in sorted(keys) if k != "baseline")
     return ordered
 
 
@@ -178,7 +177,7 @@ def train_or_load(
     seed: int,
     model_fn: Callable,
     train_fn: Callable,
-    eval_fn: Callable | None = None,
+    eval_fn: Callable,
     config: dict | None = None,
     force_retrain: bool = False,
 ) -> tuple:
@@ -212,16 +211,15 @@ def train_or_load(
             ckpt_path,
         )
 
+    model.eval()
     summary = {
         "variant": variant,
         "seed": int(seed),
         "epochs": epochs,
         "train_time_sec": elapsed,
         "config": config or {},
+        **eval_fn(model),
     }
-    if eval_fn is not None:
-        model.eval()
-        summary.update(eval_fn(model))
     save_json(summary_path, summary)
     logging.info("Saved summary for %s (seed=%s)", variant, seed)
     return model, summary
