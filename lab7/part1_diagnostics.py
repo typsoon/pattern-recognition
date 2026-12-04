@@ -34,33 +34,20 @@ from network import TinyDETR
 DEFAULT_MIN_SCORE = 0.3
 DEFAULT_IOU_THRESHOLD = 0.5
 DEFAULT_PROBE_SIZE = 64
-STRIDE_PX = 8.0
 
 SIZE_BINS = (
     (12.0, "6-11 px (Flock)"),
     (22.0, "14-22 px (Medium)"),
     (float("inf"), "22-36 px (Large)"),
 )
-SPACING_BINS = (
-    (1.0, "<1 cell (<8 px)"),
-    (2.0, "1-2 cells (8-16 px)"),
-    (4.0, "2-4 cells (16-32 px)"),
-    (float("inf"), ">4 cells (>32 px)"),
-)
-DENSITY_BINS = (
-    (3, "2-3 obj"),
-    (6, "4-6 obj"),
-    (14, "6-14 obj"),
-    (float("inf"), "15+ obj"),
-)
 
 
-def _assign_bin(value: float, bins: tuple) -> str:
-    """Return the label of the first ``(upper_bound, label)`` threshold matching ``value``."""
-    for upper, label in bins:
-        if value <= upper:
+def _assign_size_bin(size_px: float) -> str:
+    """Return the label of the first size threshold matching ``size_px``."""
+    for upper, label in SIZE_BINS:
+        if size_px <= upper:
             return label
-    return bins[-1][1]
+    return SIZE_BINS[-1][1]
 
 
 def analyze_query_specialization(
@@ -214,7 +201,6 @@ def analyze_gradient_starvation(
     dup10 = buckets["unmatched_duplicate"]["mean_grad_norm_w10"]
     return {
         "probe_images": len(probe_images),
-        "total_slots": int(logits.shape[0] * logits.shape[1]),
         "buckets": buckets,
         "matched_to_dup_grad_ratio_w01": round(pos01 / max(dup01, 1e-12), 2) if dup01 > 0 else 0.0,
         "matched_to_dup_grad_ratio_w10": round(pos10 / max(dup10, 1e-12), 2) if dup10 > 0 else 0.0,
@@ -228,58 +214,31 @@ def analyze_scale_vs_fundamental(
     min_score: float = DEFAULT_MIN_SCORE,
     iou_threshold: float = DEFAULT_IOU_THRESHOLD,
 ) -> dict:
-    """Run Diagnostic 4: break down recall and duplicate hits by object size, spacing, and density."""
-    groups = {"size_bins": SIZE_BINS, "spacing_bins": SPACING_BINS, "density_bins": DENSITY_BINS}
-    counts = {
-        group: {label: [0, 0, 0] for _, label in bins}  # [n_objects, n_detected, n_multi]
-        for group, bins in groups.items()
-    }
-
+    """Run Diagnostic 4: break down recall and duplicate hits by object size."""
+    counts = {label: [0, 0, 0] for _, label in SIZE_BINS}  # [n_objects, n_detected, n_multi]
     for _, (images, objects) in test_sets.items():
         dets = detect(model, images, layer=-1, min_score=0.0)
         summary = summarize_detections(dets, objects, min_score=min_score, iou_threshold=iou_threshold)
         for obj, object_hits in zip(objects, summary["per_image_hits"]):
             true_boxes = obj[0].detach().cpu().float()
-            n_obj = len(true_boxes)
-            if n_obj == 0:
-                continue
-            centers = torch.stack(
-                [0.5 * (true_boxes[:, 0] + true_boxes[:, 2]), 0.5 * (true_boxes[:, 1] + true_boxes[:, 3])],
-                dim=-1,
-            )
-            if n_obj > 1:
-                nn_cells = (
-                    torch.cdist(centers, centers, p=2).fill_diagonal_(float("inf")).min(dim=1).values / STRIDE_PX
-                ).tolist()
-            else:
-                nn_cells = [float("inf")]
-            sizes_px = (0.5 * ((true_boxes[:, 2] - true_boxes[:, 0]) + (true_boxes[:, 3] - true_boxes[:, 1]))).tolist()
-            density_label = _assign_bin(n_obj, DENSITY_BINS)
-
-            for j in range(n_obj):
+            sizes_px = 0.5 * ((true_boxes[:, 2] - true_boxes[:, 0]) + (true_boxes[:, 3] - true_boxes[:, 1]))
+            for j, size_px in enumerate(sizes_px.tolist()):
                 hits = len(object_hits.get(j, []))
-                bin_keys = (
-                    ("size_bins", _assign_bin(sizes_px[j], SIZE_BINS)),
-                    ("spacing_bins", _assign_bin(nn_cells[j], SPACING_BINS)),
-                    ("density_bins", density_label),
-                )
-                for group, label in bin_keys:
-                    c = counts[group][label]
-                    c[0] += 1
-                    c[1] += int(hits >= 1)
-                    c[2] += int(hits >= 2)
+                c = counts[_assign_size_bin(size_px)]
+                c[0] += 1
+                c[1] += int(hits >= 1)
+                c[2] += int(hits >= 2)
 
     return {
-        group: [
+        "size_bins": [
             {
                 "bin": label,
                 "n_objects": c[0],
                 "recall": round(c[1] / max(c[0], 1), 4),
                 "dup_hit_rate": round(c[2] / max(c[1], 1), 4),
             }
-            for label, c in bin_map.items()
+            for label, c in counts.items()
         ]
-        for group, bin_map in counts.items()
     }
 
 

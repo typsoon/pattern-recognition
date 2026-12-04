@@ -156,15 +156,13 @@ def load_eval_model(
     variant: str,
     seed: int,
     model_fn: Callable,
-    *,
-    map_location: torch.device | str | None = None,
 ) -> nn.Module | None:
     """Load cached checkpoint weights in eval mode, or return ``None`` if missing."""
     ckpt_path = Path(output_dir) / "checkpoints" / f"{variant}_seed{int(seed)}.pt"
     if not ckpt_path.is_file():
         return None
 
-    target_dev = map_location or ("cuda" if torch.cuda.is_available() else "cpu")
+    target_dev = "cuda" if torch.cuda.is_available() else "cpu"
     # weights_only=False because checkpoints store plain metadata alongside state_dict.
     saved = torch.load(ckpt_path, map_location=target_dev, weights_only=False)
     model = model_fn().to(target_dev)
@@ -184,33 +182,35 @@ def train_or_load(
     config: dict | None = None,
     force_retrain: bool = False,
 ) -> tuple:
-    """Return ``(model, history, summary)`` from checkpoint cache or a fresh ``train_fn()`` run."""
+    """Return ``(model, summary)`` from checkpoint cache or a fresh ``train_fn()`` run."""
     out_dir = Path(output_dir)
     stem = f"{variant}_seed{int(seed)}"
     ckpt_path = out_dir / "checkpoints" / f"{stem}.pt"
-    history_path = out_dir / "checkpoints" / f"{stem}_history.json"
     summary_path = out_dir / f"{stem}.json"
 
-    if not force_retrain and ckpt_path.is_file() and history_path.is_file():
+    if not force_retrain and ckpt_path.is_file():
         logging.info("Loading cached %s (seed=%s) from %s", variant, seed, ckpt_path)
         model = load_eval_model(out_dir, variant, seed, model_fn)
-        history = load_json(history_path)
         summary = load_json(summary_path)
         if summary is not None:
-            return model, history, summary
-        epochs = len(history)
-        elapsed = float(history[-1].get("elapsed_sec", 0.0)) if history else 0.0
+            return model, summary
+        epochs, elapsed = 30, 0.0
     else:
         run = train_fn()
-        model, history = run["model"], run["history"]
+        model = run["model"]
+        epochs, elapsed = int(run["epochs"]), float(run["train_time_sec"])
         ckpt_path.parent.mkdir(parents=True, exist_ok=True)
         cpu_state = {k: v.detach().cpu() for k, v in model.state_dict().items()}
         torch.save(
-            {"variant": variant, "seed": int(seed), "config": config or {}, "state_dict": cpu_state},
+            {
+                "variant": variant,
+                "seed": int(seed),
+                "epochs": epochs,
+                "config": config or {},
+                "state_dict": cpu_state,
+            },
             ckpt_path,
         )
-        save_json(history_path, history)
-        epochs, elapsed = int(run["epochs"]), float(run["train_time_sec"])
 
     summary = {
         "variant": variant,
@@ -224,4 +224,4 @@ def train_or_load(
         summary.update(eval_fn(model))
     save_json(summary_path, summary)
     logging.info("Saved summary for %s (seed=%s)", variant, seed)
-    return model, history, summary
+    return model, summary

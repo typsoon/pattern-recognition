@@ -1,30 +1,22 @@
 """Part 2, Person B — IoU-Aware Classification Loss and Matching Cost (`patch_b_iou_loss`).
 
 Replaces `C+1` softmax CE with independent `C`-class sigmoid logits, Varifocal Loss (VFL)
-with continuous `y_c = IoU` targets, aligned binary focal Hungarian matching, sigmoid
-per-query `custom_detect(...)`, and score-vs-IoU calibration diagnostics.
+with continuous `y_c = IoU` targets, aligned binary focal Hungarian matching, and sigmoid
+per-query `custom_detect(...)`.
 """
 
 from __future__ import annotations
 
 import math
-from pathlib import Path
 
-import numpy as np
 from scipy.optimize import linear_sum_assignment
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
 from torchvision.ops import batched_nms, box_iou, generalized_box_iou
 
-from common import C, SIZE, corners, device, load_datasets
-from evaluation import (
-    batched_forward,
-    classify_detections,
-    detect as baseline_detect,
-    summarize_detections,
-)
-from experiment_utils import _mean_std, load_eval_model, save_json
+from common import C, SIZE, corners, device
+from evaluation import batched_forward
 from network import TinyDETR
 from runner import run_variant_experiment
 
@@ -210,95 +202,16 @@ def custom_detect(
     return results
 
 
-def _collect_calibration_records(detections: list, objects: list) -> tuple:
-    """Compute score-vs-IoU correlation and Primary/Duplicate score stats for one split."""
-    per_img = [classify_detections(det, obj, min_score=0.01) for det, obj in zip(detections, objects)]
-    scores = np.concatenate([r["scores"].numpy() for r in per_img if r["n_kept"] > 0] or [np.zeros(0)])
-    ious = np.concatenate([np.asarray(r["matched_ious"], dtype=float) for r in per_img if r["n_kept"] > 0] or [np.zeros(0)])
-    pearson_r = float(np.corrcoef(scores, ious)[0, 1]) if len(scores) >= 2 and scores.std() > 1e-12 and ious.std() > 1e-12 else 0.0
-
-    summary = summarize_detections(detections, objects, min_score=0.3, iou_threshold=0.5)
-    p_mean, p_std = _mean_std(summary["primary_scores"])
-    d_mean, d_std = _mean_std(summary["dup_scores"])
-    fp_mean, fp_std = _mean_std(summary["fp_scores"])
-    record = {
-        "pearson_r": round(pearson_r, 4),
-        "n_points": int(len(scores)),
-        "primary_mean_score": round(p_mean, 4),
-        "primary_std_score": round(p_std, 4),
-        "n_primary": len(summary["primary_scores"]),
-        "duplicate_mean_score": round(d_mean, 4),
-        "duplicate_std_score": round(d_std, 4),
-        "n_duplicates": len(summary["dup_scores"]),
-        "fp_mean_score": round(fp_mean, 4),
-        "fp_std_score": round(fp_std, 4),
-        "n_false_positives": len(summary["fp_scores"]),
-        "score_gap": round(p_mean - d_mean, 4),
-    }
-    return record, scores, ious
-
-
-def run_iou_calibration_diagnostics(
-    output_dir: Path | str,
-    *,
-    seed: int = 0,
-    test_sets: dict | None = None,
-) -> dict:
-    """Measure score-vs-IoU calibration correlation and Primary/Duplicate score gap."""
-    output_dir = Path(output_dir)
-    if test_sets is None:
-        _, _, _, test_sets = load_datasets()
-
-    patch_model = load_eval_model(output_dir, VARIANT, seed, build_model)
-    if patch_model is None:
-        raise FileNotFoundError(f"Missing Patch B checkpoint for seed={seed} under {output_dir}")
-    patch_data = {
-        s: _collect_calibration_records(custom_detect(patch_model, imgs), objs)
-        for s, (imgs, objs) in test_sets.items()
-    }
-
-    base_model = load_eval_model(output_dir, "baseline", seed, TinyDETR)
-    base_data = (
-        {
-            s: _collect_calibration_records(baseline_detect(base_model, imgs), objs)
-            for s, (imgs, objs) in test_sets.items()
-        }
-        if base_model is not None
-        else None
-    )
-
-    print(f"\n[{VARIANT} calibration diagnostics (seed={seed})]")
-    for split in ("scattered", "flock"):
-        pr = patch_data[split][0]
-        base_txt = ""
-        if base_data is not None:
-            br = base_data[split][0]
-            base_txt = (
-                f" | baseline r={br['pearson_r']:.3f}, gap={br['score_gap']:.3f} "
-                f"({br['primary_mean_score']:.3f} vs {br['duplicate_mean_score']:.3f})"
-            )
-        print(
-            f"  {split:<9}: r={pr['pearson_r']:.3f} | primary={pr['primary_mean_score']:.3f} "
-            f"(n={pr['n_primary']}), dup={pr['duplicate_mean_score']:.3f} "
-            f"(n={pr['n_duplicates']}), gap={pr['score_gap']:.3f}{base_txt}"
-        )
-
-    json_payload = {"variant": VARIANT, "seed": int(seed), "patch_b": {s: v[0] for s, v in patch_data.items()}}
-    if base_data is not None:
-        json_payload["baseline"] = {s: v[0] for s, v in base_data.items()}
-    save_json(output_dir / f"{VARIANT}_calibration_seed{int(seed)}.json", json_payload)
-    return json_payload
-
-
 def main(argv: list | None = None) -> None:
-    """Run standardized multi-seed training, evaluation, and calibration diagnostics for Patch B."""
+    """Run standardized multi-seed training and evaluation for Patch B."""
     run_variant_experiment(
-        variant=VARIANT, variant_label=VARIANT_LABEL,
-        model_fn=build_model, loss_fn=iou_aware_loss, detect_fn=custom_detect,
-        post_run_fn=lambda out_dir, args, test_sets: run_iou_calibration_diagnostics(
-            out_dir, seed=args.seeds[0] if args.seeds else 0, test_sets=test_sets,
-        ),
-        config=DEFAULT_CONFIG, argv=argv,
+        variant=VARIANT,
+        variant_label=VARIANT_LABEL,
+        model_fn=build_model,
+        loss_fn=iou_aware_loss,
+        detect_fn=custom_detect,
+        config=DEFAULT_CONFIG,
+        argv=argv,
     )
 
 

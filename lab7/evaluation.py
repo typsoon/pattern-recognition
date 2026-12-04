@@ -140,40 +140,33 @@ def classify_detections(
         best_gt = torch.full((len(scores),), -1, dtype=torch.long)
 
     matched = torch.zeros(len(true_boxes), dtype=torch.bool)
-    status, matched_gt_indices, matched_ious = [], [], []
-    n_primary = n_duplicates = n_false_positives = 0
+    status, matched_gt_indices = [], []
+    n_primary = n_duplicates = 0
 
     for iou_val, gt_idx in zip(best_ious.tolist(), best_gt.tolist()):
         if gt_idx < 0 or iou_val < iou_threshold:
             status.append("false_positive")
             matched_gt_indices.append(-1)
-            matched_ious.append(max(float(iou_val), 0.0))
-            n_false_positives += 1
         elif not matched[gt_idx]:
             matched[gt_idx] = True
             status.append("primary")
             matched_gt_indices.append(gt_idx)
-            matched_ious.append(float(iou_val))
             n_primary += 1
         else:
             status.append("duplicate")
             matched_gt_indices.append(gt_idx)
-            matched_ious.append(float(iou_val))
             n_duplicates += 1
 
     return {
         "boxes": boxes,
         "scores": scores,
-        "labels": labels,
         "source_indices": source_indices,
         "status": status,
         "matched_gt_indices": matched_gt_indices,
-        "matched_ious": matched_ious,
         "n_objects": len(true_boxes),
         "n_kept": len(scores),
         "n_primary": n_primary,
         "n_duplicates": n_duplicates,
-        "n_false_positives": n_false_positives,
     }
 
 
@@ -185,52 +178,37 @@ def summarize_detections(
     min_score: float = 0.3,
     iou_threshold: float = 0.5,
 ) -> dict:
-    """Aggregate classification counts, scores, IoUs, and per-object query hits across a split."""
-    n_objects = n_kept = n_primary = n_duplicates = n_false_positives = 0
-    primary_scores, primary_ious, dup_scores, dup_ious, fp_scores = [], [], [], [], []
-    per_image_hits = []
+    """Aggregate duplicate counts, primary/duplicate scores, and per-object query hits."""
+    n_objects = n_primary = n_duplicates = 0
+    primary_scores, dup_scores, per_image_hits = [], [], []
 
     for det, obj in zip(detections, objects):
         info = classify_detections(det, obj, min_score=min_score, iou_threshold=iou_threshold)
         n_objects += info["n_objects"]
-        n_kept += info["n_kept"]
         n_primary += info["n_primary"]
         n_duplicates += info["n_duplicates"]
-        n_false_positives += info["n_false_positives"]
 
         hits: dict[int, list] = {}
-        for q_idx, tag, gt_idx, score, iou_val in zip(
+        for q_idx, tag, gt_idx, score in zip(
             info["source_indices"].tolist(),
             info["status"],
             info["matched_gt_indices"],
             info["scores"].tolist(),
-            info["matched_ious"],
         ):
             if tag == "false_positive":
-                fp_scores.append(float(score))
                 continue
             hits.setdefault(gt_idx, []).append(q_idx)
-            if tag == "primary":
-                primary_scores.append(float(score))
-                primary_ious.append(float(iou_val))
-            else:
-                dup_scores.append(float(score))
-                dup_ious.append(float(iou_val))
+            (primary_scores if tag == "primary" else dup_scores).append(float(score))
         per_image_hits.append(hits)
 
     return {
         "duplicate_rate": round(n_duplicates / max(n_primary + n_duplicates, 1), 4),
         "duplicates_per_object": round(n_duplicates / max(n_objects, 1), 4),
         "n_objects": n_objects,
-        "n_kept": n_kept,
         "n_primary": n_primary,
         "n_duplicates": n_duplicates,
-        "n_false_positives": n_false_positives,
         "primary_scores": primary_scores,
-        "primary_ious": primary_ious,
         "dup_scores": dup_scores,
-        "dup_ious": dup_ious,
-        "fp_scores": fp_scores,
         "per_image_hits": per_image_hits,
     }
 
@@ -245,15 +223,9 @@ def apply_nms_to_detections(detections: list, nms_iou: float = 0.7) -> list:
     return filtered
 
 
-def make_flip_rate_hook(
-    probe_images: torch.Tensor | None = None,
-    probe_targets: list | None = None,
-    *,
-    probe_size: int = 32,
-) -> Callable:
+def make_flip_rate_hook(*, probe_size: int = 32) -> Callable:
     """Create a per-epoch callback tracking Hungarian assignment flips on a fixed probe batch."""
-    prev_model, previous = None, None
-    probe = None if probe_images is None or probe_targets is None else (probe_images, probe_targets)
+    prev_model, previous, probe = None, None, None
 
     @torch.no_grad()
     def on_epoch_end(epoch_1based: int, model: nn.Module, entry: dict) -> dict:
@@ -261,11 +233,7 @@ def make_flip_rate_hook(
         del epoch_1based, entry
         if probe is None:
             images, _, targets, _ = load_datasets()
-            norm_targets = [
-                (t["labels"], t["boxes"]) if isinstance(t, dict) else t
-                for t in targets[:probe_size]
-            ]
-            probe = (images[:probe_size], norm_targets)
+            probe = (images[:probe_size], targets[:probe_size])
 
         # Reset previous assignments when a new model instance starts training (e.g., next seed).
         if prev_model is None or prev_model() is not model:

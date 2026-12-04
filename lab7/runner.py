@@ -1,7 +1,7 @@
 """Standardized multi-seed experiment execution and reporting for Task 7.
 
-Centralizes CLI parsing, Drive setup, stdout+file logging, cached training/evaluation,
-multi-seed summary printing, and comparison plotting across every variant script.
+Centralizes CLI parsing, Drive setup, cached training/evaluation, multi-seed
+summary printing, and detection comparison plotting across every variant script.
 """
 
 from __future__ import annotations
@@ -16,13 +16,12 @@ from experiment_utils import (
     add_output_arguments,
     load_all_summaries,
     load_eval_model,
-    load_json,
     prepare_output_dir,
     summarize_seeds,
     train_or_load,
 )
 from network import TinyDETR
-from plots import plot_method_report
+from plots import plot_detections
 from training import train_detr
 
 
@@ -70,9 +69,7 @@ def run_variant_experiment(
     detect_fn: Callable = detect,
     forward_fn: Callable | None = None,
     on_epoch_end: Callable | None = None,
-    post_run_fn: Callable | None = None,
     config: dict | None = None,
-    train_kwargs: dict | None = None,
     argv: list | None = None,
     is_baseline: bool = False,
 ) -> dict:
@@ -83,13 +80,11 @@ def run_variant_experiment(
 
     output_dir = prepare_output_dir(args.output_dir, mount_drive=not args.no_drive_mount)
     train_images, _, train_targets, test_sets = load_datasets()
-    histories = {}
     summaries = []
     detections_seed0 = None
-    extra_train = dict(train_kwargs or {})
 
     for seed in args.seeds:
-        model, history, summary = train_or_load(
+        model, summary = train_or_load(
             output_dir,
             variant=variant,
             seed=seed,
@@ -104,7 +99,6 @@ def run_variant_experiment(
                 epochs=args.epochs,
                 seed=s,
                 label=variant,
-                **extra_train,
             ),
             eval_fn=lambda m: evaluate_full_suite(m, detect=detect_fn, test_sets=test_sets),
             config=config,
@@ -118,7 +112,6 @@ def run_variant_experiment(
             f"dup@0.3: {summary['duplicate_rate_at_03']} | "
             f"layers: {summary['layer_mAP_no_nms']}"
         )
-        histories[seed] = history
         summaries.append(summary)
         if detections_seed0 is None or seed == 0:
             detections_seed0 = {
@@ -129,27 +122,24 @@ def run_variant_experiment(
     baseline_summaries = [] if is_baseline else load_all_summaries(output_dir).get("baseline", [])
     _print_variant_summary(variant, agg, baseline_summaries)
 
-    baseline_histories = None
-    if not is_baseline:
-        baseline_histories = {
-            s: hist
-            for s in (0, 1, 2)
-            if (hist := load_json(output_dir / "checkpoints" / f"baseline_seed{s}_history.json"))
-        } or None
+    baseline_dets = None if is_baseline else load_baseline_detections(output_dir, test_sets, seed=0, n=4)
+    saved_figs = []
+    for split in ("scattered", "flock"):
+        images, objects = test_sets[split]
+        has_base = bool(baseline_dets and split in baseline_dets)
+        rows = (
+            [("Baseline", baseline_dets[split]), (variant_label, detections_seed0[split])]
+            if has_base
+            else [("", detections_seed0[split])]
+        )
+        fig_path = output_dir / "figures" / f"{variant}_detections_{split}_{'vs_baseline' if has_base else 'clear'}.png"
+        title = (
+            f"{variant_label} vs Baseline — {split.title()} Test Scenes (no NMS, score >= 0.3)"
+            if has_base
+            else f"{variant_label} — {split.title()} Test Scenes (no NMS, score >= 0.3)"
+        )
+        plot_detections(images, objects, rows, title=title, save_path=fig_path)
+        saved_figs.append(fig_path)
 
-    saved_figs = plot_method_report(
-        output_dir,
-        variant=variant,
-        variant_label=variant_label,
-        variant_histories=histories,
-        test_sets=test_sets,
-        variant_detections=detections_seed0,
-        baseline_histories=baseline_histories,
-        baseline_detections=None
-        if is_baseline
-        else load_baseline_detections(output_dir, test_sets, seed=0, n=4),
-    )
     print(f"Saved {variant} figures:", [str(p) for p in saved_figs])
-    if post_run_fn is not None:
-        post_run_fn(output_dir, args, test_sets)
-    return {"histories": histories, "summaries": summaries, "agg": agg}
+    return {"summaries": summaries, "agg": agg}

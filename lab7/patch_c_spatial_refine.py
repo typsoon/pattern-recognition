@@ -2,21 +2,18 @@
 
 Upgrades TinyDETR with learnable 4D `(cx, cy, w, h)` grid anchor boxes in logit space,
 4D sinusoidal positional embeddings injected into Q/K, per-layer iterative box refinement,
-lossless stride-4 (`PixelUnshuffle(2)`) skip fusion, and post-run anchor diagnostics.
+and lossless stride-4 (`PixelUnshuffle(2)`) skip fusion.
 """
 
 from __future__ import annotations
 
 import math
-from pathlib import Path
 
 import torch
 import torch.nn as nn
-from torchvision.ops import box_iou
 
-from common import C, SIZE, corners, load_datasets
-from evaluation import batched_forward, detect
-from experiment_utils import load_eval_model, save_json
+from common import C, SIZE
+from evaluation import detect
 from loss import detr_loss
 from network import conv, sine_encoding
 from runner import run_variant_experiment
@@ -175,93 +172,16 @@ def build_model(**kwargs) -> nn.Module:
     return SpatialRefineDETR(**kwargs)
 
 
-def _anchor_dispersion_stats(anchors: torch.Tensor) -> dict:
-    """Compute spatial spread and pairwise overlap metrics for a ``(Q, 4)`` anchor set."""
-    anchors_fp32 = anchors.detach().cpu().float()
-    dists = torch.cdist(anchors_fp32[:, :2], anchors_fp32[:, :2], p=2).fill_diagonal_(float("inf"))
-    nn_dist = dists.min(dim=1).values
-    ious = box_iou(corners(anchors_fp32), corners(anchors_fp32)).fill_diagonal_(0.0)
-    widths_px, heights_px = anchors_fp32[:, 2] * SIZE, anchors_fp32[:, 3] * SIZE
-    return {
-        "mean_nn_center_dist": round(float(nn_dist.mean().item()), 4),
-        "min_nn_center_dist": round(float(nn_dist.min().item()), 4),
-        "mean_max_pairwise_iou": round(float(ious.max(dim=1).values.mean().item()), 4),
-        "mean_width_px": round(float(widths_px.mean().item()), 2),
-        "std_width_px": round(float(widths_px.std(unbiased=False).item()), 2),
-        "mean_height_px": round(float(heights_px.mean().item()), 2),
-        "std_height_px": round(float(heights_px.std(unbiased=False).item()), 2),
-    }
-
-
-@torch.no_grad()
-def _measure_layer_refinement(model: SpatialRefineDETR, images: torch.Tensor) -> list:
-    """Measure mean absolute box refinement ``|box_l - box_{l-1}|`` (in pixels) per decoder layer."""
-    init_ref = model.ref_point_logits.sigmoid().detach().float()
-    step_sums = None
-    for outputs in batched_forward(model, images):
-        prev = init_ref.unsqueeze(0).expand(len(outputs[0][1]), -1, -1)
-        if step_sums is None:
-            step_sums = [0.0 for _ in outputs]
-        for idx, (_, boxes) in enumerate(outputs):
-            curr = boxes.float()
-            step_sums[idx] += float((curr - prev).abs().mean(dim=(1, 2)).sum().item() * SIZE)
-            prev = curr
-    return [round(s / max(len(images), 1), 3) for s in (step_sums or [])]
-
-
-def run_spatial_anchor_diagnostics(
-    output_dir: Path | str,
-    *,
-    seed: int = 0,
-    test_sets: dict | None = None,
-) -> dict:
-    """Measure learned 2D anchor dispersion before/after training and iterative box shifts."""
-    output_dir = Path(output_dir)
-    if test_sets is None:
-        _, _, _, test_sets = load_datasets()
-
-    model = load_eval_model(output_dir, VARIANT, seed, build_model)
-    if model is None:
-        raise FileNotFoundError(f"Missing Patch C checkpoint for seed={seed} under {output_dir}")
-
-    init_stats = _anchor_dispersion_stats(model.init_anchors)
-    learned_stats = _anchor_dispersion_stats(model.ref_point_logits.sigmoid())
-    refinement_px = {split: _measure_layer_refinement(model, images) for split, (images, _) in test_sets.items()}
-
-    print(f"\n[{VARIANT} spatial anchor diagnostics (seed={seed})]")
-    print(
-        f"  Initial anchors : nn_dist={init_stats['mean_nn_center_dist']:.3f}, "
-        f"max_iou={init_stats['mean_max_pairwise_iou']:.3f}, "
-        f"size={init_stats['mean_width_px']:.1f}x{init_stats['mean_height_px']:.1f} px"
-    )
-    print(
-        f"  Learned anchors : nn_dist={learned_stats['mean_nn_center_dist']:.3f}, "
-        f"max_iou={learned_stats['mean_max_pairwise_iou']:.3f}, "
-        f"size={learned_stats['mean_width_px']:.1f}±{learned_stats['std_width_px']:.1f} x "
-        f"{learned_stats['mean_height_px']:.1f}±{learned_stats['std_height_px']:.1f} px"
-    )
-    print(f"  Refinement |Δpx|: scattered={refinement_px['scattered']}, flock={refinement_px['flock']}")
-
-    payload = {
-        "variant": VARIANT,
-        "seed": int(seed),
-        "initial_anchors": init_stats,
-        "learned_anchors": learned_stats,
-        "layer_refinement_px": refinement_px,
-    }
-    save_json(output_dir / f"{VARIANT}_anchor_diagnostics_seed{int(seed)}.json", payload)
-    return payload
-
-
 def main(argv: list | None = None) -> None:
-    """Run standardized multi-seed training, evaluation, and anchor diagnostics for Patch C."""
+    """Run standardized multi-seed training and evaluation for Patch C."""
     run_variant_experiment(
-        variant=VARIANT, variant_label=VARIANT_LABEL,
-        model_fn=build_model, loss_fn=detr_loss, detect_fn=detect,
-        post_run_fn=lambda out_dir, args, test_sets: run_spatial_anchor_diagnostics(
-            out_dir, seed=args.seeds[0] if args.seeds else 0, test_sets=test_sets,
-        ),
-        config=DEFAULT_CONFIG, argv=argv,
+        variant=VARIANT,
+        variant_label=VARIANT_LABEL,
+        model_fn=build_model,
+        loss_fn=detr_loss,
+        detect_fn=detect,
+        config=DEFAULT_CONFIG,
+        argv=argv,
     )
 
 
