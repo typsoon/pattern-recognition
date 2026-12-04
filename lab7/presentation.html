@@ -464,6 +464,9 @@
     }
     th { background: #f1f5f9; font-size: .73rem; font-weight: 750; color: #334155; text-transform: uppercase; letter-spacing: .03em; }
     tr.row-best { background: #f8fafc; }
+    tr.row-blue { background: var(--patch-a-bg); }
+    tr.row-neg { background: #fef2f2; }
+    .tbl-compact th, .tbl-compact td { padding: .19rem .34rem; font-size: .72rem; }
     .dot { display: inline-block; width: .62rem; height: .62rem; border-radius: 99px; margin-right: .4rem; vertical-align: middle; }
     .delta-pos { color: var(--pos); font-weight: 750; }
     .delta-neg { color: var(--neg); font-weight: 750; }
@@ -581,7 +584,7 @@
     </div>
     <div class="toolbar-tools">
       <button type="button" class="btn" id="btn-notes" aria-pressed="false" title="Toggle in-window speaker notes drawer (N)">Notes (N)</button>
-      <button type="button" class="btn" id="btn-presenter" title="Open pop-out Presenter Console with 10:00 timer (P)">Presenter (P)</button>
+      <button type="button" class="btn" id="btn-presenter" title="Open pop-out Presenter Console with 8:30 timer (P)">Presenter (P)</button>
       <button type="button" class="btn" id="btn-print" aria-pressed="false" title="Toggle all-slides PDF/print layout (G)">All slides (G)</button>
       <button type="button" class="btn" id="btn-fullscreen" title="Toggle browser fullscreen (F)">Fullscreen (F)</button>
       <button type="button" class="btn" id="btn-help" title="Keyboard shortcuts (?)">?</button>
@@ -590,59 +593,18 @@
 
   <main class="deck" id="deck">
     <!-- SLIDE 01 -->
-    <section class="slide title-slide is-active"
-      data-slide="01" data-chapter="Intro" data-speaker="Vitaliy" data-role="Intro &amp; Part 1 Lead"
-      data-time="0:30" data-seconds="30" data-title="Why Does TinyDETR Emit Duplicate Boxes Without NMS?">
-      <div class="slide-body">
-        <div class="eyebrow">Pattern Recognition · Lab 7 · Oral Defense</div>
-        <h1>Why Does TinyDETR Emit Duplicate Boxes Without NMS?</h1>
-        <div class="title-rule"></div>
-        <p class="lead">
-          Diagnosing set-prediction failures in a lightweight 3+3 DETR and comparing three orthogonal patches across 3 random seeds under strict 30-epoch, NMS-free rules.
-        </p>
-        <div class="pill-row">
-          <span class="pill">128×128 Synthetic Shapes (3 Classes)</span>
-          <span class="pill">40 Object Queries</span>
-          <span class="pill">30 Epochs From Scratch</span>
-          <span class="pill">≤ 1 Box / Query · Zero NMS</span>
-        </div>
-        <div class="preview-chips">
-          <div class="chip">
-            <strong>Part 1 · Four Root-Cause Probes</strong>
-            Query co-firing (17.1 px), flat L1→L3 attention, gradient starvation, and Hungarian flips.
-          </div>
-          <div class="chip">
-            <strong>Part 2 · Patches A, B, and C</strong>
-            Masked DN-DETR (Piotr), IoU-Aware VFL (Vitaliy), and 2D Spatial Anchors + Stride-4 (Gabriela).
-          </div>
-          <div class="chip">
-            <strong>Controlled 3-Seed Benchmark</strong>
-            Seeds [0, 1, 2] on T4 GPU across dispersed Scattered and dense 6–11 px Flock test splits.
-          </div>
-        </div>
-        <p class="team-credit">Presenters: Vitaliy (Part 1 + Patch B) · Piotr (Patch A + Synthesis) · Gabriela (Patch C + Scoreboard) &nbsp;|&nbsp; Total Deck: 10:00</p>
-      </div>
-      <div class="slide-foot"><span>Task 7 · DETR Duplicate Failure Investigation</span><span>01 / 12</span></div>
-      <aside class="speaker-notes" hidden>
-        <div class="cue">Sweep across the central title question and the four rule pills (128×128 Synthetic Shapes, 40 Object Queries, 30 Epochs From Scratch, No NMS at Inference).</div>
-        <div class="script">DETR is advertised as an end-to-end set predictor that removes non-maximum suppression. Yet when we evaluate our lightweight 3-plus-3 TinyDETR strictly without NMS after thirty epochs, duplicate boxes slash scattered performance by eight and a half mAP points. In the next ten minutes, Piotr, Gabriela, and I will diagnose why those duplicates survive, and test three orthogonal architectural and loss fixes across three random seeds each.</div>
-        <div class="handoff">Continue speaking — advance to Slide 02.</div>
-      </aside>
-    </section>
-
-    <!-- SLIDE 02 -->
-    <section class="slide"
-      data-slide="02" data-chapter="Part 1" data-speaker="Vitaliy" data-role="Part 1 Lead"
-      data-time="0:45" data-seconds="45" data-title="Constraints Hold Fixed; Baseline Leaves +8.5 mAP Behind NMS">
+    <section class="slide is-active"
+      data-slide="01" data-chapter="Part 1" data-speaker="Vitaliy" data-role="Intro &amp; Part 1 Lead"
+      data-time="0:35" data-seconds="35" data-title="Why TinyDETR Emits Duplicate Boxes Without NMS — Baseline Reality">
       <div class="slide-head">
-        <h2>Constraints Hold Fixed; Baseline Leaves +8.5 mAP Behind NMS</h2>
-        <span class="slide-tag">Setup &amp; Baseline</span>
+        <h2>Lab 7 · Why TinyDETR Emits Duplicate Boxes Without NMS</h2>
+        <span class="slide-tag">Vitaliy · Piotr · Gabriela · 8:30</span>
       </div>
       <div class="slide-body">
         <div class="pill-row">
-          <span class="pill">6,000 train scenes (seed=0)</span>
-          <span class="pill">400 scattered + 400 flock test scenes</span>
-          <span class="pill">16×16 stride-8 encoder · d=128 · Q=40</span>
+          <span class="pill">3 Seeds [0, 1, 2] · 30 Epochs · No NMS</span>
+          <span class="pill">Baseline: 3+3 TinyDETR (d=128, Q=40)</span>
+          <span class="pill">Test: 400 Scattered + 400 Flock</span>
           <span class="pill neg">NMS@0.7 = diagnostic ceiling only</span>
         </div>
         <div class="split-44-56 flex-1">
@@ -670,9 +632,9 @@
               </div>
             </div>
             <div class="card accent-base">
-              <h3>Two Distinct Failure Regimes</h3>
-              <p><strong>Scattered:</strong> Baseline already localizes shapes accurately (98.4% with NMS), so the entire <strong>8.5-point gap</strong> comes from duplicate predictions.</p>
-              <p style="margin-top:.25rem"><strong>Flock (6–11 px clusters):</strong> Even with NMS, mAP sits at 46.2%, showing dense small-object limits beyond duplicates.</p>
+              <h3>Two Separate Failure Problems</h3>
+              <p><strong>Scattered:</strong> Baseline already finds shapes well (98.4% with NMS), so the whole <strong>8.5-point gap</strong> comes from duplicate boxes.</p>
+              <p style="margin-top:.25rem"><strong>Flock (6–11 px groups):</strong> Even with NMS, mAP is only 46.2%. This shows a small-object limit, not just duplicates.</p>
             </div>
           </div>
           <div class="fig-card">
@@ -686,18 +648,18 @@
           </div>
         </div>
       </div>
-      <div class="slide-foot"><span>Strict 30-epoch budget on T4 GPU (448 s/seed)</span><span>02 / 12</span></div>
+      <div class="slide-foot"><span>Lab 7 Oral Defense · Baseline Reality (Seeds [0, 1, 2])</span><span>01 / 12</span></div>
       <aside class="speaker-notes" hidden>
-        <div class="cue">Point first to the top constraint ribbon, then to the baseline mAP vs. NMS@0.7 gap (89.9% → 98.4%) and flat layer curve in the right-hand plot.</div>
-        <div class="script">Every variant trains from scratch on the exact same six thousand synthetic scenes for thirty epochs on a T4 GPU, outputting at most one box per query without cross-query NMS. Under these rules, baseline TinyDETR already knows where scattered objects are: adding diagnostic NMS lifts scattered mAP from 89.9 to 98.4 percent, exposing an 8.5-point duplicate penalty. On dense flock scenes, baseline hits only 43.7 percent, and NMS barely moves it by two and a half points. So we face two distinct failure regimes: duplicate clutter on scattered scenes, and severe small-object difficulty on flocks.</div>
-        <div class="handoff">Continue speaking — advance to Slide 03.</div>
+        <div class="cue">Point to the baseline Scattered NMS gap (89.9% → 98.4%), Flock ceiling (46.2%), and flat L1→L3 curve on the right.</div>
+        <div class="script">Today we look at why our 3-plus-3 TinyDETR produces duplicate boxes without NMS and compare three fixes across three random seeds. On Scattered scenes, baseline already finds shapes well, because diagnostic NMS lifts mAP from 89.9 to 98.4 percent. That 8.5-point gap is pure duplication, and decoder layers L1 to L3 do not reduce it. On dense 6-to-11-pixel Flock scenes, baseline gets 43.7 percent and NMS adds only 2.5 points, showing a small-object recall limit.</div>
+        <div class="handoff">Keep speaking and move to Slide 02.</div>
       </aside>
     </section>
 
-    <!-- SLIDE 03 -->
+    <!-- SLIDE 02 -->
     <section class="slide"
-      data-slide="03" data-chapter="Part 1" data-speaker="Vitaliy" data-role="Part 1 Lead"
-      data-time="0:55" data-seconds="55" data-title="Multiple Queries Fire 17 px Apart; Decoder Layers Fail to Suppress">
+      data-slide="02" data-chapter="Part 1" data-speaker="Vitaliy" data-role="Part 1 Lead"
+      data-time="0:45" data-seconds="45" data-title="Multiple Queries Fire 17 px Apart; Decoder Layers Fail to Suppress">
       <div class="slide-head">
         <h2>Multiple Queries Fire 17 px Apart; Decoder Layers Fail to Suppress</h2>
         <span class="slide-tag">Part 1A · Query &amp; Layer Probes</span>
@@ -725,31 +687,31 @@
         </div>
         <div class="grid-3">
           <article class="card accent-base">
-            <h3>1 · Queries Co-Fire on the Same Target</h3>
-            <p><strong>83.5%</strong> of scattered targets (60.9% flock) trigger ≥2 queries; co-firing pairs sit <strong>17.1 px</strong> apart vs. 48.0 px for random pairs, scoring <strong>0.704</strong> right behind primaries (0.935).</p>
+            <h3>1 · Queries Fire Together on the Same Target</h3>
+            <p><strong>83.5%</strong> of scattered objects (60.9% flock) trigger 2 or more queries; matching query pairs sit <strong>17.1 px</strong> apart vs. 48.0 px for random pairs, with score <strong>0.704</strong> behind the main box (0.935).</p>
           </article>
           <article class="card accent-neg">
-            <h3>2 · Zero Layer-Wise Duplicate Suppression</h3>
-            <p>Across L1 → L2 → L3 (seed=0), scattered mAP stays flat (<strong>91.7 → 91.6 → 91.6%</strong>, NMS 99.0%), while duplicates/object actually creep <em>upward</em> (<strong>1.081 → 1.154 → 1.176</strong>).</p>
+            <h3>2 · No Duplicate Suppression Across Layers</h3>
+            <p>Across L1 → L2 → L3 (seed=0), scattered mAP stays flat (<strong>91.7 → 91.6 → 91.6%</strong>, NMS 99.0%), while duplicates per object slightly rise (<strong>1.081 → 1.154 → 1.176</strong>).</p>
           </article>
           <article class="card accent-base">
-            <h3>3 · Cross-Attn Locks On; Self-Attn Saturates</h3>
-            <p>Duplicate cross-attention cosine hits <strong>0.729 → 0.904 → 0.979</strong> (vs. 0.264 unrelated) while self-attention entropy stays uniform (<strong>0.958 → 0.990 → 0.987</strong>).</p>
+            <h3>3 · Cross-Attn Matches; Self-Attn Stays Flat</h3>
+            <p>Duplicate cross-attention cosine reaches <strong>0.729 → 0.904 → 0.979</strong> (vs. 0.264 for unrelated pairs) while self-attention entropy stays near 1 (<strong>0.958 → 0.990 → 0.987</strong>).</p>
           </article>
         </div>
       </div>
-      <div class="slide-foot"><span>Part 1 probes run on baseline seed=0 (evaluate(): 90.9% sc / 46.1% fl)</span><span>03 / 12</span></div>
+      <div class="slide-foot"><span>Part 1 probes run on baseline seed=0 (evaluate(): 90.9% sc / 46.1% fl)</span><span>02 / 12</span></div>
       <aside class="speaker-notes" hidden>
-        <div class="cue">Point to part1_query_specialization.png on the left (17.1 px co-firing peak vs 48.0 px), then trace L1 → L2 → L3 on the right (part1_layer_suppression.png). Note clearly that deep probes inspect baseline seed=0.</div>
-        <div class="script">To see why duplicates emerge on baseline seed zero, we probed query specialization and decoder depth. Over eighty-three percent of scattered objects trigger two or more queries, with co-firing pairs landing just seventeen pixels apart compared to forty-eight pixels for random pairs. Normally, DETR's three decoder layers should suppress redundant hits via self-attention. Instead, scattered mAP stays completely flat across layers one, two, and three, while duplicates per object actually creep upward from 1.08 to 1.18. The right-hand attention probe explains why: cross-attention cosine similarity between duplicate pairs climbs to 0.98—they attend to the exact same CNN token—while self-attention entropy saturates near one, exerting almost no lateral inhibition.</div>
-        <div class="handoff">Continue speaking — advance to Slide 04.</div>
+        <div class="cue">Point to part1_query_specialization.png on the left (17.1 px peak vs 48.0 px), then follow L1 → L2 → L3 on the right (part1_layer_suppression.png). Mention baseline seed=0.</div>
+        <div class="script">On baseline seed zero, 83.5 percent of scattered objects activate two or more queries, and those extra queries sit just 17 pixels apart instead of 48 pixels for random pairs. Normally, decoder self-attention should suppress duplicates across layers. Instead, Scattered mAP stays flat from L1 to L3, and duplicates per object rise slightly from 1.08 to 1.18. On the right, cross-attention cosine between duplicate queries hits 0.98 — they read the same CNN feature token — while self-attention entropy stays near 0.99.</div>
+        <div class="handoff">Keep speaking and move to Slide 03.</div>
       </aside>
     </section>
 
-    <!-- SLIDE 04 -->
+    <!-- SLIDE 03 -->
     <section class="slide"
-      data-slide="04" data-chapter="Part 1" data-speaker="Vitaliy" data-role="Part 1 Lead"
-      data-time="0:55" data-seconds="55" data-title="Weak Background Weight, Late Flipping &amp; 6–11 px Scale Limits">
+      data-slide="03" data-chapter="Part 1" data-speaker="Vitaliy" data-role="Part 1 Lead"
+      data-time="0:45" data-seconds="45" data-title="Weak Background Weight, Late Flipping &amp; 6–11 px Scale Limits">
       <div class="slide-head">
         <h2>Weak Background Weight, Late Flipping &amp; 6–11 px Scale Limits</h2>
         <span class="slide-tag">Part 1B · Causes → Three Patches</span>
@@ -777,34 +739,34 @@
         </div>
         <div class="grid-3">
           <article class="card accent-a">
-            <h3>Matching Instability → Patch A (Piotr)</h3>
-            <p>Assignment flips start at <strong>94.0% (ep 2)</strong> and stay <strong>64.2% (ep 16)</strong> before settling at <strong>2.1% (ep 30)</strong>—motivating auxiliary denoising stability.</p>
+            <h3>Matching Instability → Patch A</h3>
+            <p>Assignment flips start at <strong>94.0% (ep 2)</strong> and stay <strong>64.2% (ep 16)</strong> before dropping to <strong>2.1% (ep 30)</strong>, motivating auxiliary denoising.</p>
           </article>
           <article class="card accent-b">
-            <h3>Gradient Starvation → Patch B (Vitaliy)</h3>
-            <p>At <span class="mono">no_object_weight=0.1</span>, 631 positive slots (<span class="mono">1.72e-4</span>) barely outweigh 552 dup slots (<span class="mono">1.38e-4</span>, <strong>1.24×</strong> vs 0.12× at w=1.0), leaving coupled softmax dups strong.</p>
+            <h3>Weak Background Gradients → Patch B</h3>
+            <p>With <span class="mono">no_object_weight=0.1</span>, 631 positive slots (<span class="mono">1.72e-4</span>) barely outweigh 552 dup slots (<span class="mono">1.38e-4</span>, <strong>1.24×</strong> vs 0.12× at w=1.0), leaving softmax duplicates strong.</p>
           </article>
           <article class="card accent-c">
-            <h3>Scale vs. Fundamental → Patch C (Gabriela)</h3>
-            <p>Large 22–36 px shapes hit <strong>100.0% recall</strong> yet keep <strong>80.1% dup hits</strong> (fundamental!), while 6–11 px flocks cap at <strong>83.9% recall</strong> behind stride-8 (8 px) grids.</p>
+            <h3>Scale Limits vs. Duplicates → Patch C</h3>
+            <p>Large 22–36 px shapes reach <strong>100.0% recall</strong> yet keep <strong>80.1% dup hits</strong>, while 6–11 px flocks stop at <strong>83.9% recall</strong> behind stride-8 (8 px) grids.</p>
           </article>
         </div>
       </div>
-      <div class="slide-foot"><span>Diagnostic bridge from Part 1 failure modes to three orthogonal Part 2 patches</span><span>04 / 12</span></div>
+      <div class="slide-foot"><span>Diagnostic bridge from Part 1 problems to three targeted Part 2 patches</span><span>03 / 12</span></div>
       <aside class="speaker-notes" hidden>
-        <div class="cue">Point to the flip curve and gradient bar chart on the left (part1_matching_and_starvation.png), then size-bin recall/duplication on the right (part1_scale_vs_fundamental.png), and tap the three bridge cards at the bottom.</div>
-        <div class="script">Three quantitative mechanisms lock this failure in place and motivate our three patches. First, Hungarian matching starts chaotic: 94 percent of ground-truth assignments flip at epoch two and still flip 64 percent at epoch sixteen before settling near two percent at epoch thirty—motivating Piotr's Patch A denoising. Second, because empty slots outnumber objects, background loss is weighted by 0.1. That boosts positive-to-duplicate gradient strength from 0.12x to 1.24x—necessary to prevent all-background collapse, yet too weak inside coupled C+1 softmax to push duplicate scores down—motivating my Patch B. Third, large 22-to-36-pixel shapes hit 100 percent recall yet still suffer 80 percent duplicate hits, whereas 6-to-11-pixel flocks stall at 84 percent recall behind stride-8 grids—motivating Gabriela's Patch C.</div>
-        <div class="handoff">I'll now hand over to Piotr to test whether stabilizing early matching with denoising queries removes duplicates.</div>
+        <div class="cue">Point to the flip curve and gradient bars on the left, then size-bin recall and duplication on the right, and tap the three bottom cards.</div>
+        <div class="script">Three probes explain why duplicates survive and lead to our three patches. First, Hungarian matching flips start at 94 percent at epoch two and stay at 64 percent at epoch 16, before settling near two percent at epoch 30. This motivates Patch A. Second, background loss uses weight 0.1, giving a 1.24x positive-to-duplicate gradient ratio that avoids collapse, yet in coupled C-plus-1 softmax it leaves duplicate confidence high. This motivates Patch B. Third, large shapes hit 100 percent recall with 80 percent duplicates, while 6-to-11-pixel flocks stop at 84 percent recall. This motivates Patch C.</div>
+        <div class="handoff">Now Piotr will present Patch A and test whether denoising queries remove duplicates.</div>
       </aside>
     </section>
 
-    <!-- SLIDE 05 -->
+    <!-- SLIDE 04 -->
     <section class="slide"
-      data-slide="05" data-chapter="Patch A" data-speaker="Piotr" data-role="Person A (DN-DETR)"
-      data-time="0:45" data-seconds="45" data-title="Patch A (DN-DETR): Masked Denoising Cuts Early Flips (-16.5 pts at Ep 5)">
+      data-slide="04" data-chapter="Patch A" data-speaker="Piotr" data-role="Person A (DN-DETR)"
+      data-time="0:35" data-seconds="35" data-title="Patch A (DN-DETR): Masked Denoising Cuts Early Flips (-16.5 pts at Ep 5)">
       <div class="slide-head">
         <h2>Patch A (DN-DETR): Masked Denoising Cuts Early Flips (-16.5 pts at Ep 5)</h2>
-        <span class="slide-tag">Patch A · Mechanism (Piotr)</span>
+        <span class="slide-tag">Patch A · Mechanism</span>
       </div>
       <div class="slide-body">
         <div class="flow">
@@ -841,21 +803,21 @@
           </div>
         </div>
       </div>
-      <div class="slide-foot"><span>Baseline flip curve from Part 1 seed=0 probe; Patch A averaged across seeds [0, 1, 2]</span><span>05 / 12</span></div>
+      <div class="slide-foot"><span>Notebook defaults: dn_groups=3 · center=0.1 · scale=0.2 · label=0.2 · dn_weight=1.0</span><span>04 / 12</span></div>
       <aside class="speaker-notes" hidden>
-        <div class="cue">Walk left-to-right along the top flow strip (3 noisy GT groups → Concat → Block-Diagonal Mask → Zero Inference Cost), then point to the Baseline vs. Patch A flip-rate drop at epoch 5 on the left SVG and patch_a_dn_curves_clear.png on the right.</div>
-        <div class="script">Thank you, Vitaliy. In Patch A, I tested DN-DETR denoising as a purely training-time stabilizer. Alongside the 40 learnable matching queries, the decoder processes three noisy groups of ground-truth boxes and classes. A strict block-diagonal attention mask is essential here: matching queries cannot see denoising tokens, preventing label leakage while keeping test-time inference identical to baseline TinyDETR. The stabilization hypothesis worked on its intermediate target. Comparing directly at epoch five, baseline seed zero still flips 82 percent of its assignments, whereas Patch A's three-seed average cuts early flipping down to 65.6 percent and decays smoothly toward 3.3 percent.</div>
-        <div class="handoff">Continue speaking — advance to Slide 06.</div>
+        <div class="cue">Walk left-to-right along the top flow strip, then point to the Baseline vs. Patch A flip-rate drop at epoch 5 on the left SVG and Colab training curves on the right.</div>
+        <div class="script">Thank you, Vitaliy. In Patch A, I tested DN-DETR denoising during training only. In the main notebook, we used default settings: three denoising groups, 0.1 center noise, 0.2 scale and label noise, and dn_weight 1.0, masked so standard queries never see denoising tokens. Test inference stays identical to baseline. As a stabilizer, it worked: at epoch five, baseline seed zero flips 82 percent of assignments, while Patch A lowers early flips to 65.6 percent across three seeds.</div>
+        <div class="handoff">Keep speaking and move to Slide 05.</div>
       </aside>
     </section>
 
-    <!-- SLIDE 06 -->
+    <!-- SLIDE 05 -->
     <section class="slide"
-      data-slide="06" data-chapter="Patch A" data-speaker="Piotr" data-role="Person A (DN-DETR)"
-      data-time="0:55" data-seconds="55" data-title="Patch A vs. Baseline: Faster Flip Decay, Worse Convergence (-10.5 sc / -24.3 fl)">
+      data-slide="05" data-chapter="Patch A" data-speaker="Piotr" data-role="Person A (DN-DETR)"
+      data-time="0:40" data-seconds="40" data-title="Patch A (Default w=1.0) vs. Baseline: Fewer Flips, Lower Final mAP (-10.5 sc / -24.3 fl)">
       <div class="slide-head">
-        <h2>Patch A vs. Baseline: Faster Flip Decay, Worse Convergence (-10.5 sc / -24.3 fl)</h2>
-        <span class="slide-tag">Patch A vs. Baseline</span>
+        <h2>Patch A (Default w=1.0) vs. Baseline: Fewer Flips, Lower Final mAP (-10.5 sc / -24.3 fl)</h2>
+        <span class="slide-tag">Patch A · Default (w=1.0)</span>
       </div>
       <div class="slide-body">
         <div class="split-46-54 flex-1">
@@ -885,7 +847,7 @@
               </div>
             </div>
             <div class="card accent-a" style="padding:.44rem .68rem; font-size:.77rem;">
-              <strong>21-Run Val Sweep (600 val · split_seed=2026):</strong> Plain <span class="mono">w=0</span> (<strong>87.7 / 41.4</strong>, match_loss <strong>3.70</strong>) beats every <span class="mono">w&gt;0</span> (<span class="mono">0.025</span>: 87.5/40.3 → <span class="mono">0.1</span>: 87.3/39.4 → <span class="mono">1.0</span>: 72.2/19.9, match_loss <strong>4.70</strong>) — monotonic 30-epoch interference.
+              <strong>Why Default w=1.0 Hurts (30 Epochs):</strong> 3 DN groups double decoder tokens (+20% runtime) and keep <span class="mono">match_loss</span> higher (<strong>4.56</strong> vs. 3.56). On 6–11 px flocks, <span class="mono">0.1</span> center noise shifts boxes by &lt;1 px. Next: does lowering <span class="mono">dn_weight</span> fix this?
             </div>
           </div>
           <div class="fig-card">
@@ -923,27 +885,169 @@
           </div>
         </div>
       </div>
-      <div class="slide-foot"><span>Test: w=1.0 capacity drain + &lt;1 px noise on 6–11 px flocks; Val sweep: w&gt;0 monotonically hurts flock &amp; matching loss</span><span>06 / 12</span></div>
+      <div class="slide-foot"><span>3-seed test mean at notebook default dn_weight=1.0: 79.5% scattered / 19.4% flock</span><span>05 / 12</span></div>
       <aside class="speaker-notes" hidden>
-        <div class="cue">Point to the left Baseline-vs-Patch A bar/layer SVG (79.5 vs 89.9 sc; 19.4 vs 43.7 fl), tap the 21-run validation sweep card below it, then contrast Baseline (top) vs. Patch A (bottom) scenes.</div>
-        <div class="script">Stabilizing early matching did not improve final detection inside our 30-epoch budget. Across three test seeds at weight 1.0, scattered mAP drops 10.5 points to 79.5 percent, duplicates rise to 0.69, and flock falls 24 points to 19.4 percent. Adding three denoising groups doubles decoder tokens, slowing training 20 percent and leaving matching loss at 4.56 versus 3.56—while 0.1 center noise shifts tiny 6-to-11-pixel flock boxes under one pixel. To verify this isn't just mistuning, a 21-run held-out validation sweep from weight 0.025 to 1.0 confirms baseline weight zero stays best, as matching loss rises and flock degrades monotonically.</div>
-        <div class="handoff">So stabilizing matching alone isn't enough under a short budget—next, Vitaliy will show what happens when we fix the classification loss and score calibration directly.</div>
+        <div class="cue">Point to the left Baseline-vs-Patch A bar/layer SVG (79.5 vs 89.9 sc; 19.4 vs 43.7 fl), tap the explanation card below it, then contrast Baseline (top) vs. Patch A (bottom) scenes.</div>
+        <div class="script">However, with default weight 1.0 in 30 epochs, final accuracy drops badly across three test seeds: Scattered falls by 10.5 points to 79.5 percent, duplicates rise to 0.69, and Flock drops by 24 points to 19.4 percent. There are two reasons. Three denoising groups double the decoder tokens, slowing training by 20 percent and leaving matching loss higher at 4.56 instead of 3.56. Also, 0.1 center noise shifts tiny flock boxes by under one pixel. To check if weight 1.0 was simply too high, we ran a full weight sweep on the next slide.</div>
+        <div class="handoff">Keep speaking and move to Slide 06.</div>
+      </aside>
+    </section>
+
+    <!-- SLIDE 06 -->
+    <section class="slide"
+      data-slide="06" data-chapter="Patch A" data-speaker="Piotr" data-role="Person A (DN-DETR)"
+      data-time="0:45" data-seconds="45" data-title="Patch A Ablation: 21-Run dn_weight Sweep (Defaults vs. Best Weight)">
+      <div class="slide-head">
+        <h2>Patch A Ablation: 21-Run dn_weight Sweep (Defaults vs. Best Weight)</h2>
+        <span class="slide-tag">Patch A · Ablation Sweep</span>
+      </div>
+      <div class="slide-body">
+        <div class="pill-row">
+          <span class="pill">21 runs · 600 val (300 sc + 300 fl) · split_seed=2026 · 30 ep</span>
+          <span class="pill">Fixed defaults: groups=3 · Δc=0.1 · Δs=0.2 · p_flip=0.2 (not swept)</span>
+          <span class="pill pa">Swept: dn_weight ∈ {0 … 1.0}</span>
+        </div>
+        <div class="split-44-56 flex-1">
+          <div class="col-stack">
+            <div class="card" style="padding:.32rem .45rem; flex: 0 0 auto;">
+              <table class="tbl-compact">
+                <thead>
+                  <tr>
+                    <th>dn_weight</th>
+                    <th class="num">n</th>
+                    <th class="num">Val Sc</th>
+                    <th class="num">Val Fl</th>
+                    <th class="num">Mean</th>
+                    <th class="num">Match L</th>
+                    <th class="num">Time</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr class="row-best">
+                    <td><strong>0</strong> <span class="pill pos" style="padding:.04rem .3rem; font-size:.63rem;">Best</span></td>
+                    <td class="num">3</td>
+                    <td class="num best-cell">87.7 ± 1.5</td>
+                    <td class="num best-cell">41.4 ± 1.0</td>
+                    <td class="num best-cell">64.6 ± 1.1</td>
+                    <td class="num best-cell">3.703</td>
+                    <td class="num best-cell">196 s</td>
+                  </tr>
+                  <tr class="row-blue">
+                    <td><strong>0.025</strong> <span class="pill pa" style="padding:.04rem .3rem; font-size:.63rem;">Best &gt;0</span></td>
+                    <td class="num">3</td>
+                    <td class="num">87.5 ± 2.0</td>
+                    <td class="num">40.3 ± 2.8</td>
+                    <td class="num">63.9 ± 2.4</td>
+                    <td class="num">3.724</td>
+                    <td class="num">276 s</td>
+                  </tr>
+                  <tr>
+                    <td>0.03*</td>
+                    <td class="num">1</td>
+                    <td class="num">85.0</td>
+                    <td class="num">41.2</td>
+                    <td class="num">63.1</td>
+                    <td class="num">3.711</td>
+                    <td class="num">279 s</td>
+                  </tr>
+                  <tr>
+                    <td>0.05</td>
+                    <td class="num">3</td>
+                    <td class="num">87.2 ± 2.8</td>
+                    <td class="num">40.2 ± 1.6</td>
+                    <td class="num">63.7 ± 2.1</td>
+                    <td class="num">3.741</td>
+                    <td class="num">274 s</td>
+                  </tr>
+                  <tr>
+                    <td>0.075</td>
+                    <td class="num">3</td>
+                    <td class="num">86.7 ± 2.9</td>
+                    <td class="num">39.5 ± 1.5</td>
+                    <td class="num">63.1 ± 1.3</td>
+                    <td class="num">3.765</td>
+                    <td class="num">276 s</td>
+                  </tr>
+                  <tr>
+                    <td>0.1</td>
+                    <td class="num">3</td>
+                    <td class="num">87.3 ± 1.4</td>
+                    <td class="num">39.4 ± 2.0</td>
+                    <td class="num">63.3 ± 1.4</td>
+                    <td class="num">3.752</td>
+                    <td class="num">272 s</td>
+                  </tr>
+                  <tr>
+                    <td>0.15</td>
+                    <td class="num">3</td>
+                    <td class="num">85.5 ± 1.3</td>
+                    <td class="num">36.4 ± 1.8</td>
+                    <td class="num">61.0 ± 0.9</td>
+                    <td class="num">3.830</td>
+                    <td class="num">273 s</td>
+                  </tr>
+                  <tr>
+                    <td>0.3*</td>
+                    <td class="num">1</td>
+                    <td class="num">86.4</td>
+                    <td class="num">35.3</td>
+                    <td class="num">60.9</td>
+                    <td class="num">3.957</td>
+                    <td class="num">278 s</td>
+                  </tr>
+                  <tr class="row-neg">
+                    <td><strong>1.0*</strong> <span class="pill neg" style="padding:.04rem .3rem; font-size:.63rem;">Default</span></td>
+                    <td class="num">1</td>
+                    <td class="num delta-neg">72.2</td>
+                    <td class="num delta-neg">19.9</td>
+                    <td class="num delta-neg">46.1</td>
+                    <td class="num delta-neg">4.698</td>
+                    <td class="num">273 s</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+            <div class="kpi-grid-2">
+              <div class="card accent-base" style="padding:.4rem .58rem; font-size:.75rem;">
+                <h3>Best Overall: w=0 (DN Off)</h3>
+                <p><strong>64.57 ± 1.12</strong> mean (87.73 / 41.40), lowest <span class="mono">match_loss</span> (<strong>3.703</strong>), and <strong>28% faster</strong> (196 s vs ~275 s).</p>
+              </div>
+              <div class="card accent-a" style="padding:.4rem .58rem; font-size:.75rem;">
+                <h3>Best Nonzero: w=0.025</h3>
+                <p><strong>63.88 ± 2.36</strong> mean (87.50 / 40.27); peaks at <strong>66.50</strong> on seed 0, but higher seed SD keeps 3-seed mean below w=0.</p>
+              </div>
+            </div>
+          </div>
+          <div class="fig-card">
+            <div class="fig-head">
+              <span>Validation mAP &amp; Ep-30 Loss Trade-off Across dn_weight</span>
+              <span class="fig-sub">Error bars = ±SD (n=3) · * n=1 (seed 0)</span>
+            </div>
+            <div class="svg-wrap" id="svg-patch-a-sweep"></div>
+          </div>
+        </div>
+      </div>
+      <div class="slide-foot"><span>Held-out val sweep (dn_weight_sweep_results.md) · * n=1 (seed 0); others n=3 (seeds 0–2) · Only dn_weight swept</span><span>06 / 12</span></div>
+      <aside class="speaker-notes" hidden>
+        <div class="cue">Point to the fixed default parameters at the top, compare w=0, w=0.025, and default w=1.0 in the left table, then trace Flock mAP falling and Matching Loss rising on the right chart.</div>
+        <div class="script">To check if our notebook default weight 1.0 was simply too strong, we ran 21 validation runs across nine dn_weight values from 0 to 1.0, keeping the other denoising settings fixed at three groups, 0.1 center noise, and 0.2 scale and label noise. Turning DN off at weight zero performs best overall: 64.6 mean mAP, lowest matching loss at 3.70, and 28 percent faster training. Among nonzero weights, 0.025 is best at 63.9 mean mAP, peaking at 66.5 on seed zero, yet higher variance keeps its three-seed mean below baseline. Increasing dn_weight lowers DN loss, but raises matching loss and steadily hurts Flock mAP.</div>
+        <div class="handoff">So tuning dn_weight recovers most of the drop, but plain baseline still wins in 30 epochs. Next, Vitaliy will show Patch B.</div>
       </aside>
     </section>
 
     <!-- SLIDE 07 -->
     <section class="slide"
       data-slide="07" data-chapter="Patch B" data-speaker="Vitaliy" data-role="Person B (IoU-Aware VFL)"
-      data-time="0:45" data-seconds="45" data-title="Patch B (IoU-Aware VFL): Decoupling C+1 Softmax with Continuous Targets">
+      data-time="0:40" data-seconds="40" data-title="Patch B (IoU-Aware VFL): Separating Shape Classes and Using IoU Targets">
       <div class="slide-head">
-        <h2>Patch B (IoU-Aware VFL): Decoupling C+1 Softmax with Continuous Targets</h2>
-        <span class="slide-tag">Patch B · Mechanism (Vitaliy)</span>
+        <h2>Patch B (IoU-Aware VFL): Separating Shape Classes and Using IoU Targets</h2>
+        <span class="slide-tag">Patch B · Mechanism</span>
       </div>
       <div class="slide-body">
         <div class="grid-2">
           <article class="card accent-base">
             <h3>Baseline Flaw · Coupled C+1 Softmax</h3>
-            <p>Lowering class <em>c</em> pushes up background logit <em>C</em> (downweighted by 0.1), yet <span class="mono">detect()</span> ignores class <em>C</em> completely—and CE treats IoU 0.55 identically to 0.95.</p>
+            <p>Lowering class <em>c</em> pushes up background logit <em>C</em> (weight 0.1), yet <span class="mono">detect()</span> ignores class <em>C</em> completely, and CE treats IoU 0.55 the same as 0.95.</p>
           </article>
           <article class="card accent-b">
             <h3>Patch B Fix · Independent C-Class Sigmoid VFL</h3>
@@ -967,16 +1071,16 @@
       </div>
       <div class="slide-foot"><span>High confidence now requires high localization IoU without cross-query NMS</span><span>07 / 12</span></div>
       <aside class="speaker-notes" hidden>
-        <div class="cue">Point to the two-column Baseline vs. Patch B contrast cards, pause briefly on the VFL continuous target formula (y_c = IoU), and trace patch_b_iou_loss_curves_vs_baseline.png below.</div>
-        <div class="script">Thanks, Piotr. Patch B keeps the exact TinyDETR architecture and 440-second runtime, changing only how classification is scored and matched. Baseline softmax couples every shape class to a background class weighted by 0.1—and at test time detect() ignores that background logit completely. Furthermore, standard cross-entropy treats an IoU-0.55 duplicate the same as an IoU-0.95 hit. I replaced the softmax head with three independent sigmoid logits initialized at a 0.01 sparse prior, and trained with Varifocal Loss. Matched positives take continuous IoU localization quality as their classification target, while unmatched duplicates decay independently toward zero without any background class coupling.</div>
-        <div class="handoff">Continue speaking — advance to Slide 08.</div>
+        <div class="cue">Point to the two Baseline vs. Patch B cards, show the VFL target formula (y_c = IoU), and trace patch_b_iou_loss_curves_vs_baseline.png below.</div>
+        <div class="script">Thanks, Piotr. Patch B keeps the exact TinyDETR architecture and 440-second runtime, changing only the classification loss and matching cost. Baseline softmax ties every shape class to a background class with weight 0.1, which detect() ignores, and cross-entropy treats a 0.55 IoU box the same as a 0.95 IoU box. I replaced softmax with three independent sigmoid logits from a 0.01 prior and trained with Varifocal Loss, using each matched box's IoU as target while pushing duplicates toward zero.</div>
+        <div class="handoff">Keep speaking and move to Slide 08.</div>
       </aside>
     </section>
 
     <!-- SLIDE 08 -->
     <section class="slide"
       data-slide="08" data-chapter="Patch B" data-speaker="Vitaliy" data-role="Person B (IoU-Aware VFL)"
-      data-time="0:55" data-seconds="55" data-title="Patch B vs. Baseline: Only Patch Improving Both Splits (+2.4 sc, +5.2 fl)">
+      data-time="0:45" data-seconds="45" data-title="Patch B vs. Baseline: Only Patch Improving Both Splits (+2.4 sc, +5.2 fl)">
       <div class="slide-head">
         <h2>Patch B vs. Baseline: Only Patch Improving Both Splits (+2.4 sc, +5.2 fl)</h2>
         <span class="slide-tag">Patch B vs. Baseline</span>
@@ -986,7 +1090,7 @@
           <div class="fig-card">
             <div class="fig-head">
               <span>Paired 3-Seed Metrics vs. Baseline</span>
-              <span class="fig-sub">92.4% sc (+2.4) · 48.9% fl (+5.2, best)</span>
+              <span class="fig-sub">92.4% sc (+2.4) · 48.9% fl (+5.2, best fl)</span>
             </div>
             <div class="fig-wrap">
               <img class="zoomable" src="data:image/png;base64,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o3Hjxg1UqlRJts7Fixfx6NEjAGljFOXUPUdERPRfpZCkLI6QR0RERPQF+Pn5Yf369ShYsCAiIyNhYWGR10mif4nGjRvj8OHD8PDwwN27d2WFEkRElHN69eolCvjPnz+PqlWrZmn95cuXi64A//77b1G4n9/17dsXK1asgLW1NR49egR7e/u8ThIREdH/aWyJQURERPnSlClTYGxsjOjo6BypEUoEAJcvX8bhw4cBAL/88gsLMIiIclhKSgrev3+P8+fPiwHOK1SokOUCDCCtFYNqgG9NrSnzo5cvX4qCm5EjR7IAg4iIKAewJQYRERERERER5YjQ0FDUr19fNm/Xrl1o3bp1HqWIiIiI/q9jSwwiIiIiIiIiylFGRkYoVaoUgoKCWIBBREREn4UtMYiIiIiIiIiIiIiIKF9iSwwiIiIiIiIiIiIiIsqXWIhBRERERERERERERET5EgsxiIiIiIiIiIiIiIgoX2IhBhERERERERERERER5UssxCAiIiIiIiIiIiIionyJhRhERERERERERERERJQvsRCDiIiIiIiIiIiIiIjyJRZiEBERERERERERERFRvsRCDCIiIiIiIiIiIiIiypdYiEFERERERERERERERPkSCzGIiIiIiIiIiIiIiChfYiEGERERERERERERERHlSyzEICIiIiIiIiIiIiKifImFGERERERERERERERElC+xEIOIiIiIiIiIiIiIiPIlFmIQEREREREREREREVG+xEIMIiIiIiIiIiIiIiLKl1iIQURERERERERERERE+RILMYiIiIiIiIiIiIiIKF9iIQYREREREREREREREeVLLMQgIiIiIiIiIiIiIqJ8iYUYRERERERERERERESUL7EQg4iIiIiIiIiIiIiI8iUWYhARERERERERERERUb7EQgwiItLbh48f8zoJRERERERERET0H8JCDCIiypQkSfhl6hy4laiKX6bOgSRJeZ0kIiIiIiIiIiL6D2AhBhER6SRJEiZPnYN5C5cjNTUV8xYux2QWZBDlKnd3d+zfvz9XtzF58mRMnTo1V7dBaSRJQuXKlXH79m2d4ZKSkuDl5YWIiIgvk7Bcou/+5ncpqam4++ARzl28irsPHiElNTWvk5Rj1J8x06ZNQ0BAQN4m6F9mzJgxPKb5UFR0DB4/eaZ1ioqOyeskfrb8cm/v2rULbm5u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jIvyVnJKCpKSkjNM6buZymn/pXs7M7q+MVq2bIno6GjMmDED8fHxiI+PzzCGlapb1169evFeIyL6D2EhBhERySgUCkwc/6POgoz0BRifM6i3irGxMWrWrInZs2eL7maAtJYRs2bN0jgehkr6DIrPVbFiRbRq1QoLFizQGuann37C4cOHUbNmzQzLgoKCEBISgtjYWEiShNOnTyM0NFSErVOnDrZv346CBQvijz/+QPfu3VG6dGlYWVkhOTkZv/zyC9atWydagvTo0QP79u0TP2gnTpyIChUq6BzU+9WrV9i7d++/oiupYuMjcn36XE2bNkXLli1RunRpuLm5wdjYWNaSp1OnTjA2Noa9vb2o+R4YGIjq1avD19cXNjY26NOnD+Lj47OdBqVSCUtLS9jb22P9+vXYuXOn1q58/P39cfDgQa2ZE+PGjUPdunVRtWpVFC9eHNbW1li8eLFYPn78eDRu3BgNGjSAjY0NvvnmG8yYMQMtWrTQGF9QUBCaNWuGatWqwcnJSUxDhgzBgwcPcPbsWbi4uKBw4cKoWbMmDAwMoFAo4OPjAwcHB9HtRNmyZTFy5Ej4+PigUKFCuHLlitbWJCqDBw9G165d0apVK1hbW8Pb21t056FNq1atkJycjNKlS8vGo9HH7NmzRT/eZmZm4nzv2LED9evXF4O6avL9999nOqaFug0bNiAqKgouLi5o0KABevXqhT599Bt81sTEBJMmTdJZcFaqVClRKJGeqiDOwcEBjo6OWL58uax7NX32N7+q7F0OQwf0hmsRZyQmJuF9XBwSE5Pg6lIYPwzojcre2p+92TF06FDR/VqLFi3Qt29fMTj7xIkTce3aNdja2qJFixaylnUJCQkYP348HBwcYG9vjzNnzmDp0qUAgDZt2mDixInw9/eHra0tSpQoobN2s75yMt4HDx6gWbNmsLKyQoUKFdCkSRNRCLd69WrY2NigfPnysLe3x9ixY5GampqtZ+23336L+/fvw87ODvXr1xfxGxsbo2LFirCxsUHTpk1x7969bO23sbExdu7ciS1btsDOzg5z587VuzCRvhxLCwtYWJghJSUFCYmJGaaUlBRYWJjB0sIix7b5X723M6PrG8PKygqHDh3C0aNHUaRIEbi6umqseODj44Pt27eLrimJiOjfTyGpt78nIiL6/yRJwuSpczIM8p0bBRgqv/76KyZMmIA9e/aIzNCbN2/Cy8sL/fr1Ez/ggLTCltu3b6N06dK4f/8+OnfujIiICFSsWFH0od+1a1f0798fALB//370798fERERGretHh+QlrlSpkwZ+Pj4iBrr6eNUp75s+/btmDNnDm7duoXk5GQULlwY3333HYYPT2utcvfuXbRo0QLHjh2Dq6trhriSk5PFwI8qmzdvxujRo/Hy5UvUqFEDQUFBouueadOmISwsDPv27RPh58yZg7Vr18pacBCpmzRpEoyNjTF+/Pi8Tsq/niRJqFKlCoKDg8XgrJokJSWhYsWK2LNnj6y/8P9r9N3f/C4lNRUPHkUgNvY9bGysUNzTPddaYBBR7ouKjkHc/2/Rp4mlhQXsC9p+uQQRERGR3liIQUREWqUvyBj140AEzlmUKwUY/zU7duzAsGHDMH78eHz99ddQKpW4d+8eFixYgOTkZPzxxx95nUQiIiIiIiIiojzHQgwiItJJvSBDhQUYOePu3buYOXMmjh49irdv38LNzQ3dunXDDz/8APPPGCSdiIiIiIiIiOjfgoUYRESUKUmSMGXab/h98Z8Y8v23mDBuOAswiIiIiIiIiIgo17EQg4iI9Pbh40dYsIUAERERERERERF9ISzEICIiIiIiIiIiIiKifMkgrxNARERERERERERERESkCQsxiIiIiIiIiIiIiIgoX2IhBhERERERERERERER5UssxCAiov80d3d37N+/HwAwbdo0BAQE5Nq2evfujXXr1uVa/F/KoEGDsGzZsrxORgZSago+PjyOd1f+wseHxyGlpuR1krJN/brMLZMnT8bUqVNzdRuURpIkVK5cGbdv387rpORLNWrUwKpVq/I6GUJSTCQ+PbusdUqKiczrJGYZnyn/Ljn1TJk0aRKUSiUsLS3x8OFDKBQKfPr06bPj7Nq162fFQURERJSeUV4ngIiI8s43A0fnavwrF83UO2y9evVw5swZGBkZQaFQoFSpUpgzZw7q1q2biymUGzduXK7FfefOHYSFheHPP//MlfgVCgU8PT1x584dGBsbAwCWLl2KjRs3IjQ0FEDaMT5+/DhOnjwJHx8fse7QoUMxf/58LFmyBP379wcABAYG4o8//sDr169hYWGBKlWqYOPGjbCyssKYMWNQo0YN9O7dW2wrr72/sQP/hAxHcuwzMc/IpggcWv8GK6+2ObYd9evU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wq5du1C0aFE4ODjgu+++09l10IwZM+Dt7Y3atWvDysoKtWrVwrlz5wCkDUS8YsUKfPvtt3B0dERUVFSOtxz4HIYW9lAY6e6mTmFkCkMLe51hPhefKXymqOTWMyUzGzZsQFRUFFxcXNCgQQP06tULffr0AQBUrVoV69atw7hx42Bra4vKlSvLWlip/PDDDxg6dCgLMoiIiOizKST1trJERESUawICAtC4cWP4+fnldVI+y+DBg+Hl5SXrzis/kFJTEB9+EsnvX8LIyglmHr653gLj/7JJkybB2NgY48ePz+uk/OtJkoQqVaogODgYZcuWzevkUCaSYiKR8kF7CwZDC3sY22Z9nIF/Oz5Tvhw+U4iIiOi/hoUYRERERERERERERESUL7E7KSIiIiIiIiIiIiIiypdYiEFERERERERERERERPkSCzGIiIiIiIiIiIiIiChfYiEGERERERERERERERHlSyzEICIiIiIiIiIiIiKifImFGERERERERERERERElC+xEIOIiIiIiIiIiIiIiPIlFmIQEREREREREREREVG+xEIMIiIiIiIiIiIiIiLKl1iIQURERERERERERERE+RILMYiIiIiIiIiIiIiIKF9iIQYREREREREREREREeVLLMQgIiIiIiIiIiIiIqJ8iYUYRERERERERERERESUL7EQg4iIiIiIiIiIiIiI8iUWYhARERERERERERERUb7EQgwiIiIiIiIiIiIiIsqXWIhBRERERERERERERET5EgsxiIiIiIiIiIiIiIgoX2IhBhERERERERERERER5UssxCAiIiIiIiIiIiIionyJhRhERERERERERERERJQvsRCDiIiIiIiIiIiIiIjyJRZiEBERERERERERERFRvsRCDCIiIiIiIiIiIiIiypdYiEFERERERERERERERPkSCzGIiIiIiIiIiIiIiChfYiEGERERERERERERERHlSyzEICIiIiIiIiIiIiKifImFGERERERERERERERElC+xEIOIiIiIiIiIiIiIiPIlFmIQEREREREREREREVG+xEIMIiIiIiIiIiIiIiLKl1iIQURERERERERERERE+RILMYiIiIiIiIiIiIiIKF9iIQYREREREREREREREeVLLMQgIiIiIiIiIiIiIqJ8iYUYRERERERERERERESUL7EQg4iIiIiIiIiIiIiI8iUWYhARERERERERERERUb7EQgwiIiIiIiIiIiIiIsqXWIhBRERERERERERERET5EgsxiIiIiIiIiIiIiIgoX2IhBhERERERERERERER5UssxCAiIiIiIiIiIiIionyJhRhERERERERERERERJQvsRCDiIiIiIiIiIiIiIjyJRZiEBERERERERERERFRvsRCDCIiIiIiIiIiIiIiypdYiEFERERERERERERERPkSCzGIiIiIiIiIiIiIiChfYiEGERERERERERERERHlSyzEICIiIiIiIiIiIiKifImFGERERERERERERERElC+xEIOIiIiIiIiIiIiIiPIlFmIQEREREREREREREVG+xEIMIiIiIiIiIiIiIiLKl1iIQURERERERERERERE+RILMYiIiIiIiIiIiIiIKF9iIQYREREREREREREREeVLLMQgIiIiIiIiIiIiIqJ8iYUYRERERERERERERESUL7EQg4iIiIiIiIiIiIiI8iUWYtC/SmhoKBQKBRQKBQICAvI6Of8KmzdvhkKhgJGRER4/fpzXySHKFxo3bgyFQoGWLVvmdVKIKAdo+34ICAgQ80NDQ/MsfZRRy5YtoVAo0LhxYzFv1apV4nxNmjQp7xKXyyZNmiT2c9WqVTkS53/pG/rUqVNiX8+fP5/XySGifMbd3V08I4jys/z47p41axYUCgXs7Ozw4cOHvE7O/wl9+/aFQqFA+fLlIUlSXicnX2Mhxr+U+o8bhUIBY2Nj2NraokyZMujatSv279//2duIiYnBpEmTMGnSpBz7AaWPefPmie3+l5w5c0Z2TsuUKaMxnPqLTH0yNzdHuXLlMGHCBMTFxem1zdTUVHGc27VrBzc3t5zanWxR/6AsWrQoEhMTZcvV9/fTp08a5ysUCvz9998Z4m7durUszJgxY2TLnz59ir59+8Ld3R0mJiawsbFB8eLF0bp1a/zyyy+5s8PZlP4aGDVqlGy5eiZP165dNc5XKBQoVapUhrhfvXoFExMTWbg7d+7IwuzduxeNGzdGwYIFYWJiAkdHR3h7eyMgIEDnsycuLg6zZs1CjRo1YGdnBysrK5QtWxbDhw/H3bt3de7zX3/9BR8fH1haWsLS0hI+Pj7YtGmTPocLAFCvXj2N9436pP6cGzZsmNjXs2fP6r0dIvoy3yj/F+3YsUN830REROTKNjQ960xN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42cGY0XxmUEURWi1Wri4uLAzlshMvG+ICqco753CfG7g3UtERERERERERERERCUSkxhERERERERERERERFQiMYlBREREREREREREREQlEpMYRERERERERERERERUIjGJQUREREREREREREREJRKTGEREREREREREREREVCIxiUFERESlVnh4OKpUqQKVSoUWLVrgxIkTeR7btm1bCIJg9NW1a9dijJiIiIiIiIiICoJJDCIiIiqVtm/fjuDgYMyaNQunT59Gw4YN0bFjRzx8+NDk8bt27UJkZKT8df78eSiVSrzxxhvFHDkRERERERERmYtJDCIiIiqVli5dimHDhmHw4MGoU6cOVq1aBQcHB6xfv97k8R4eHvDx8ZG/9u/fDwcHByYxiIiIiIiIiEowG2sHQERERFRQ6enpOHXqFKZNmyaXKRQKBAUF4ejRo2a1sW7dOvTt2xeOjo55HqPRaKDRaOTthIQEAIAoihBFsZDRExERPRv4byEREREVByYxiIiIqNR5/PgxdDodvL29Dcq9vb3x77//5lv/xIkTOH/+PNatW/fE4xYsWIDQ0FCj8tjYWGi12oIFTURE9IxJTEy0dghERERUBjCJQURERGXOunXrUL9+fTRv3vyJx02bNg3BwcHydkJCAvz9/eHu7g4XF5eiDpOIiKhEs7FhlwIREREVPX7iICIiolLH09MTSqUS0dHRBuXR0dHw8fF5Yt3k5GRs27YNs2fPzvc89vb2sLe3NypXKBRQKLi0GBERlW38t5CIiIiKAz9xEBERUaljZ2eHJk2aICIiQi4TRRERERFo2bLlE+vu2LEDGo0Gb7/9dlGHSURERFbw559/olu3bvDz84MgCNi9e7fBfkmSEBISAl9fX6jVagQFBeHq1asGx8TExKB///5wcXGBm5sbhgwZgqSkpGK8CiIiIsrCJAYRERGVSsHBwVi7di02bdqES5cuYeTIkUhOTsbgwYMBAAMHDjRY+DvLunXr0LNnT5QrV664QyYiIqJikJycjIYNGyI8PNzk/sWLF2P58uVYtWoVjh8/DkdHR3Ts2BFpaWnyMf3798eFCxewf/9+/PTTT/jzzz8xfPjw4roEIiIiyoHTSREREVGp1KdPHzx69AghISGIiopCYGAg9u7dKy/2fefOHaNpLi5fvozDhw/j119/tUbIREREVAw6d+6Mzp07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RVBQEM6ePYv27dsDACIiInDy5En8+uuvVo6OiIiIrIF9DURERPQkZk0n9d577+HevXtmNbh9+3Z8/fXXTxUUERERPZteeOEFHD16FP7+/vjmm2/w448/onr16vjf//6HF1980drhERERUTFiXwMRERGZw6yRGOXLl0fdunXxwgsvoFu3bmjatCn8/PygUqkQGxuLixcv4vDhw9i2bRv8/PywZs2aoo6biIiISqnAwEB2QhARERH7GoiIiMgsZiUx5syZgzFjxuCLL77A559/josXLxrsd3Z2RlBQENasWYNOnToVSaBERERU+p0+fRq2traoX78+AOD777/Hhg0bUKdOHXz00Uews7OzcoRERERUXNjXQEREROYwe00Mb29vTJ8+HdOnT0dsbCzu3LmD1NRUeHp6olq1ahAEoSjjJCIiomfAiBEjMHXqVNSvXx83btxAnz598Prrr2PHjh1ISUlBWFiYtUMkIiKiYsS+BiIiIspPgRb2zuLu7g53d3dLx0JERETPuCtXriAwMBAAsGPHDrRp0wZbtmzBkSNH0LdvXyYxiIiIyjD2NRAREZEpZi3sTURERGQJkiRBFEUAwG+//YYuXboAAPz9/fH48WNrhkZEREREREREJRCTGERERFRsmjZtirlz5+LLL7/EH3/8ga5duwIAbt68CW9vbytHR0REREREREQlDZMYREREVGzCwsJw+vRpjBkzBtOnT0f16tUBAN9++y1atWpl5eiIiIiorLh//z7efvttlCtXDmq1GvXr18fff/8t75ckCSEhIfD19YVarUZQUBCuXr1qxYiJiIjKrkKtiUFERERUGA0aNMC5c+eMypcsWQKlUmmFiIiIiKisiY2NxQsvvICXX34Zv/zyC8qXL4+rV68arMexePFiLF++HJs2bUJAQABmzpyJjh074uLFi1CpVFaMnoiIqOxhEoOIiIiKlCRJEAThicewM4CIiIiKy6JFi+Dv748NGzbIZQEBAfJrSZIQFhaGGTNmoEePHgCAzZs3w9vbG7t370bfvn2LPWYiIqKyzOzppE6cOAGdTidv//TTT2jTpg0qVKiApk2bYvPmzUUSIBEREZVudevWxbZt25Cenv7E465evYqRI0di4cKFZrcdHh6OKlWqQKVSoUWLFjhx4oRZ9bZt2wZBENCzZ0+zz0VERESWZ42+hh9++AFNmzbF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ovwVOImxdetW/Prrr1CpVDh48CCEHI8mC4Jg0Q8Wd+/exfjx47F//36oVCqLtTtt2jQEBwfL2wkJCfD394e7uztcXCzTSRkTl2CRdkjPUX3D2iE8Uzw8PKwdQqnE+9qyeF9bliXvaxubAn88eKKWLVuiZ8+eaNKkCSRJwrhx46BWq00eu379eouem4iIiEqH4uxrICIiotKlwL0U06dPR2hoKKZOnWqxlcnzcurUKTx8+BCNGzeWy3Q6Hf7880989tln2LdvH9LT0xEXF2cwGiM6Oho+Pj55tmtvbw97e3ujckuuti5JFmmGMgng9EeWVNT37rOK97Vl8b62LEve15b+HfHVV19h2bJluH79OgRBQHx8PNLS0ix6DiIiIirdirOvgYiIiEqXAicx0tPT0adPn2L5UNG+fXucO3fOoGzw4MGoVasWpkyZAn9/f9ja2iIiIgK9evUCAFy+fBl37txBy5Ytizw+IiIiyp+3tzcWLlwIAAgICMCXX36JcuXKWTkqIiIiKkmKs6+BiIiISpcCfzoYNGgQtm/fXhSxGHF2dka9evUMvhwdHVGuXDnUq1cPrq6uGDJkCIKDg3HgwAGcOnUKgwcPRsuWLfNc1JuIiIis5+bNm0xgEBERkZHi7GsgIiKi0qXAIzF0Oh0WL16Mffv2oUGDBkaLbS1dutRiwZlj2bJlUCgU6NWrFzQaDTp27IjPP/+8WGMgIiIiIiIiosIraX0NREREVHIUOIlx7tw5NGrUCABw/vx5g305F94qKgcPHjTYVqlUCA8PR3h4eJGfm4iIiIiIiIgsz9p9DURERFRyFTiJceDAgaKIg4iIiIiIiIjKKPY1EBERUV64YhYREREREREREREREZVITGIQERFRsbp+/TpmzJiBfv364eHDhwCAX375BRcuXLByZERERERERERU0jCJQURERMXmjz/+QP369XH8+HHs2rULSUlJAICzZ89i1qxZVo6OiIiIiIiIiEoaJjGIiIio2EydOhVz587F/v37YWdnJ5e3a9cOx44ds2JkRERERERERFQSMYlBRERExebcuXN47bXXjMq9vLzw+PFjK0RERERERERERCUZkxhERERUbNzc3BAZGWlU/s8//6BChQpWiIiIiIiIiIiISjImMYiIiKjY9O3bF1OmTEFUVBQEQYAoijhy5Ajef/99DBw40NrhERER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" alt="Patch B vs baseline metrics chart">
@@ -1004,9 +1108,9 @@
         </div>
         <div class="pill-row">
           <span class="pill pos">Scattered: 92.4 ± 1.5% (+2.4) · NMS gap 8.5 → 5.6</span>
-          <span class="pill pb">Flock: 48.9 ± 1.9% (+5.2, Best Overall)</span>
+          <span class="pill pb">Flock: 48.9 ± 1.9% (+5.2, Highest Flock)</span>
           <span class="pill">Sc Scores (seed=0): Primary 0.711 vs Dup 0.490</span>
-          <span class="pill">dup@0.3: 0.497 sc / 0.529 fl (rank beats count!)</span>
+          <span class="pill">dup@0.3: 0.497 sc / 0.529 fl (ranking beats raw count)</span>
         </div>
         <div class="fig-card flex-1">
           <div class="fig-head">
@@ -1028,21 +1132,21 @@
           </div>
         </div>
       </div>
-      <div class="slide-foot"><span>Calibration lifts AP ranking on both splits while L1→L3 climbs steadily (42.8 → 47.8 → 48.9% fl)</span><span>08 / 12</span></div>
+      <div class="slide-foot"><span>Better score alignment raises AP on both splits while L1→L3 climbs steadily (42.8 → 47.8 → 48.9% fl)</span><span>08 / 12</span></div>
       <aside class="speaker-notes" hidden>
-        <div class="cue">Tap top-left metrics (+2.4 sc, +5.2 fl), highlight the scatter/histogram shift in patch_b_iou_loss_calibration_diagnostics.png (top-right: r: 0.550 → 0.752), and point to suppressed low-confidence duplicates in the paired bottom detections.</div>
-        <div class="script">The payoff is clean and consistent across seeds. Patch B is the only variant that improves both splits simultaneously: scattered rises by 2.4 points to 92.4 percent, shrinking the NMS gap from 8.5 to 5.6, and flock climbs by 5.2 points to 48.9 percent—our strongest dense result. Look at the top-right calibration plot on seed zero to see why. Raw duplicate counts at threshold 0.3 stay near 0.50, yet score-to-IoU Pearson correlation jumps from 0.55 to 0.75 on scattered and more than doubles on flock from 0.16 to 0.42. Because average precision integrates area along score rank, calibrating primary hits at 0.71 above duplicates at 0.49 pushes duplicates down the precision-recall ranking cleanly.</div>
-        <div class="handoff">While Patch B fixes how queries are scored, it leaves query coordinates unstructured—so Gabriela will now show how explicit 2D spatial anchors transform localization and suppression.</div>
+        <div class="cue">Point to top-left metrics (+2.4 sc, +5.2 fl), highlight the scatter and histogram shift in patch_b_iou_loss_calibration_diagnostics.png (top-right: r: 0.550 → 0.752), and show the lower duplicate scores in the bottom detections.</div>
+        <div class="script">Across all three seeds, Patch B is the only variant that improves both splits at once: Scattered rises by 2.4 points to 92.4 percent, shrinking the NMS gap from 8.5 to 5.6, and Flock rises by 5.2 points to 48.9 percent, our highest Flock score. On seed zero top-right, dup@0.3 stays near 0.50, yet score-to-IoU correlation jumps from 0.55 to 0.75 on Scattered and doubles on Flock from 0.16 to 0.42. Scoring true hits near 0.71 above duplicates near 0.49 pushes duplicates down in AP ranking.</div>
+        <div class="handoff">Patch B fixes confidence scoring, but queries still lack fixed spatial positions. Next, Gabriela will explain Patch C.</div>
       </aside>
     </section>
 
     <!-- SLIDE 09 -->
     <section class="slide"
       data-slide="09" data-chapter="Patch C" data-speaker="Gabriela" data-role="Person C (2D Anchors + Refine)"
-      data-time="0:45" data-seconds="45" data-title="Patch C (2D Anchors + Refine): Grid Priors in Logit Space + Stride-4 Fusion">
+      data-time="0:40" data-seconds="40" data-title="Patch C (2D Anchors + Refine): 2D Grid Anchors in Logit Space + Stride-4 Features">
       <div class="slide-head">
-        <h2>Patch C (2D Anchors + Refine): Grid Priors in Logit Space + Stride-4 Fusion</h2>
-        <span class="slide-tag">Patch C · Mechanism (Gabriela)</span>
+        <h2>Patch C (2D Anchors + Refine): 2D Grid Anchors in Logit Space + Stride-4 Features</h2>
+        <span class="slide-tag">Patch C · Mechanism</span>
       </div>
       <div class="slide-body">
         <div class="flow">
@@ -1057,12 +1161,12 @@
         <div class="split-44-56 flex-1">
           <div class="col-stack">
             <div class="card accent-c">
-              <h3>1 · Uniform Spatial Territories</h3>
-              <p>Each query starts on a fixed 2D grid (<span class="mono">nn_dist=0.125</span>, <span class="mono">19.2×19.2 px</span>) instead of collapsing onto one shared object token.</p>
+              <h3>1 · Even Spatial Positions</h3>
+              <p>Each query starts on a fixed 2D grid (<span class="mono">nn_dist=0.125</span>, <span class="mono">19.2×19.2 px</span>) instead of collapsing onto one shared image feature.</p>
             </div>
             <div class="card accent-c">
               <h3>2 · Coarse-to-Fine Logit Refinement</h3>
-              <p>Updating in <span class="mono">inverse_sigmoid</span> space guarantees <span class="mono">(0, 1)</span> bounds without zero-gradient clamping; layer shifts decay smoothly: <strong>9.60 → 2.28 → 0.25 px</strong> (scattered) and <strong>17.61 → 0.30 → 0.08 px</strong> (flock).</p>
+              <p>Updating in <span class="mono">inverse_sigmoid</span> space keeps boxes in <span class="mono">(0, 1)</span> without zero-gradient clamping; layer shifts get smaller at each layer: <strong>9.60 → 2.28 → 0.25 px</strong> (scattered) and <strong>17.61 → 0.30 → 0.08 px</strong> (flock).</p>
             </div>
             <div class="card accent-base">
               <h3>3 · Unchanged Loss &amp; Detection</h3>
@@ -1091,20 +1195,20 @@
           </div>
         </div>
       </div>
-      <div class="slide-foot"><span>40 dispersed anchors decouple scattered queries geometrically without touching the loss</span><span>09 / 12</span></div>
+      <div class="slide-foot"><span>40 well-spaced anchors separate scattered queries by position without changing the loss</span><span>09 / 12</span></div>
       <aside class="speaker-notes" hidden>
-        <div class="cue">Trace the 4-stage flow at top, highlight the logit-space refinement formula on the left, and point to the grid dispersion &amp; decaying |Δpx| steps (9.60 → 2.28 → 0.25 px) in patch_c_spatial_refine_anchor_dispersion.png (bottom-right).</div>
-        <div class="script">Thanks, Vitaliy. In Patch C, I attacked the root geometric failure from Part 1—queries with no spatial home co-firing seventeen pixels apart. Instead of unconstrained embeddings, each of the 40 queries owns a learnable 4D anchor box initialized on a uniform 2D grid with size 0.15, plus zero-initialized content features. Dynamic 4D sinusoidal position encodings inject those box coordinates into every decoder layer, and each layer predicts a detached logit-space delta—keeping coordinates strictly in zero-one without gradient-killing clipping. Finally, a lossless PixelUnshuffle skip fuses stride-4 features into the 16-by-16 grid. As shown bottom-right, anchors stay evenly separated while layer deltas refine coarse-to-fine from ten pixels down to a quarter pixel.</div>
-        <div class="handoff">Continue speaking — advance to Slide 10.</div>
+        <div class="cue">Follow the 4-step flow at the top, point to the logit-space formula on the left, and show the anchor grid and decreasing |Δpx| steps (9.60 → 2.28 → 0.25 px) in patch_c_spatial_refine_anchor_dispersion.png (bottom-right).</div>
+        <div class="script">Thanks, Vitaliy. In Patch C, I fixed the spatial problem from Part 1: free queries landing 17 pixels apart on one object. Each of the 40 queries starts with a learnable 4D anchor box on an even 2D grid of size 0.15 and zero content features. 4D sinusoidal position encodings pass box coordinates into every decoder layer, and each layer predicts a detached offset in logit space, avoiding clipping gradients. A PixelUnshuffle skip adds stride-4 features, and layer updates shrink from 9.6 pixels to 0.25 pixels.</div>
+        <div class="handoff">Keep speaking and move to Slide 10.</div>
       </aside>
     </section>
 
     <!-- SLIDE 10 -->
     <section class="slide"
       data-slide="10" data-chapter="Patch C" data-speaker="Gabriela" data-role="Person C (2D Anchors + Refine)"
-      data-time="0:55" data-seconds="55" data-title="Patch C vs. Baseline: 98.1% Scattered Ceiling vs. 21.4% Flock Grid Mismatch">
+      data-time="0:45" data-seconds="45" data-title="Patch C vs. Baseline: 98.1% Scattered mAP vs. 21.4% Flock Grid Limit">
       <div class="slide-head">
-        <h2>Patch C vs. Baseline: 98.1% Scattered Ceiling vs. 21.4% Flock Grid Mismatch</h2>
+        <h2>Patch C vs. Baseline: 98.1% Scattered mAP vs. 21.4% Flock Grid Limit</h2>
         <span class="slide-tag">Patch C vs. Baseline</span>
       </div>
       <div class="slide-body">
@@ -1121,19 +1225,19 @@
             </div>
             <div class="kpi-grid-2">
               <div class="kpi pc">
-                <div class="kpi-label">Scattered (Solved!)</div>
+                <div class="kpi-label">Scattered</div>
                 <div class="kpi-val">98.1 ± 0.4%</div>
                 <div class="kpi-sub"><strong style="color:var(--pos)">+8.2</strong> · NMS 98.7% (<strong>+0.6 gap</strong>) · L1→L3 93.3→98.1</div>
               </div>
               <div class="kpi neg">
-                <div class="kpi-label">Flock (Coverage Limit)</div>
+                <div class="kpi-label">Flock (Grid Limit)</div>
                 <div class="kpi-val">21.4 ± 1.1%</div>
-                <div class="kpi-sub"><strong style="color:var(--neg)">-22.3</strong> · NMS 21.5% (+0.1 gap!) · dup 0.254</div>
+                <div class="kpi-sub"><strong style="color:var(--neg)">-22.3</strong> · NMS 21.5% (+0.1 gap) · dup 0.254</div>
               </div>
             </div>
             <div class="card accent-neg">
-              <h3>Why Flock Drops Without Duplicate Clutter</h3>
-              <p>Flock NMS@0.7 is only <strong>21.5%</strong> while dup@0.3 fell to <strong>0.254</strong>—sparse global anchors (~15.4 px apart, ~19 px boxes) cannot densely cover packed 6–11 px corners.</p>
+              <h3>Why Flock Drops Even With Few Duplicates</h3>
+              <p>Flock NMS@0.7 is only <strong>21.5%</strong> while dup@0.3 dropped to <strong>0.254</strong>: sparse global anchors (~15.4 px apart, ~19 px boxes) cannot cover dense 6–11 px clusters.</p>
             </div>
           </div>
           <div class="fig-card">
@@ -1157,20 +1261,20 @@
           </div>
         </div>
       </div>
-      <div class="slide-foot"><span>Scattered dup@0.3 halves (0.535 → 0.252); dense flocks confirm a static global grid recall limit</span><span>10 / 12</span></div>
+      <div class="slide-foot"><span>Scattered dup@0.3 drops by half (0.535 → 0.252); dense flocks show a static global grid limit</span><span>10 / 12</span></div>
       <aside class="speaker-notes" hidden>
-        <div class="cue">Point to the near-zero NMS gap (+0.6) and monotonic 93.3 → 96.3 → 98.1% layer climb on the left (patch_c_spatial_refine_vs_baseline_metrics.png), then contrast Baseline vs. Patch C in the right-hand detection rows.</div>
-        <div class="script">On scattered scenes, the result is dramatic. Across three seeds, Patch C reaches 98.1 percent mAP with tiny 0.4-point variance—nearly eliminating the 8.5-point NMS gap down to 0.6 points, halving duplicate rate from 0.535 to 0.252, and climbing monotonically across all three decoder layers. Look at the bottom row on the right: red duplicate clutter almost disappears. However, honest multi-split evaluation reveals a stark trade-off: flock drops to 21.4 percent. Crucially, flock NMS@0.7 is also only 21.5 percent! That proves flock isn't failing from duplicate clutter—40 globally spaced anchors sitting roughly 15 pixels apart with 19-pixel initial boxes simply lack dense local coverage when many 6-to-11-pixel targets cluster inside one corner.</div>
-        <div class="handoff">Continue speaking — advance to Slide 11.</div>
+        <div class="cue">Point to the near-zero NMS gap (+0.6) and steady 93.3 → 96.3 → 98.1% layer climb on the left, then compare Baseline vs. Patch C in the right-hand detections.</div>
+        <div class="script">On Scattered scenes, Patch C reaches 98.1 percent mAP across three seeds with 0.4-point variance. The 8.5-point NMS gap shrinks to 0.6 points, duplicates drop by half from 0.535 to 0.252, and mAP climbs steadily across all three decoder layers. However, Flock mAP drops to 21.4 percent, and Flock with NMS is 21.5 percent. That proves Flock is not failing from duplicates: 40 evenly spaced anchors sitting 15 pixels apart with 19-pixel starting boxes cannot cover many 6-to-11-pixel targets packed into one corner.</div>
+        <div class="handoff">Keep speaking and move to Slide 11.</div>
       </aside>
     </section>
 
     <!-- SLIDE 11 -->
     <section class="slide"
       data-slide="11" data-chapter="Verdict" data-speaker="Gabriela" data-role="Scoreboard Lead"
-      data-time="0:55" data-seconds="55" data-title="Four-Way Multi-Seed Scoreboard: Complementary Strengths Across Splits">
+      data-time="0:45" data-seconds="45" data-title="Four-Way Multi-Seed Scoreboard: Scattered vs. Flock Results">
       <div class="slide-head">
-        <h2>Four-Way Multi-Seed Scoreboard: Complementary Strengths Across Splits</h2>
+        <h2>Four-Way Multi-Seed Scoreboard: Scattered vs. Flock Results</h2>
         <span class="slide-tag">Multi-Seed Comparison</span>
       </div>
       <div class="slide-body">
@@ -1202,7 +1306,7 @@
                 <td class="num">448 s</td>
               </tr>
               <tr>
-                <td><span class="dot" style="background:var(--patch-a)"></span><strong>Patch A</strong> (DN w=1.0 · Piotr)</td>
+                <td><span class="dot" style="background:var(--patch-a)"></span><strong>Patch A</strong> (DN w=1.0)</td>
                 <td class="num">79.5 ± 4.3</td>
                 <td class="num">92.7 (+13.3)</td>
                 <td class="num delta-neg">-10.5</td>
@@ -1213,7 +1317,7 @@
                 <td class="num">536 s</td>
               </tr>
               <tr>
-                <td><span class="dot" style="background:var(--patch-b)"></span><strong>Patch B</strong> (IoU VFL · Vitaliy)</td>
+                <td><span class="dot" style="background:var(--patch-b)"></span><strong>Patch B</strong> (IoU VFL)</td>
                 <td class="num">92.4 ± 1.5</td>
                 <td class="num">98.0 (+5.6)</td>
                 <td class="num delta-pos">+2.4</td>
@@ -1224,7 +1328,7 @@
                 <td class="num best-cell">440 s</td>
               </tr>
               <tr class="row-best">
-                <td><span class="dot" style="background:var(--patch-c)"></span><strong>Patch C</strong> (2D+Ref · Gabriela)</td>
+                <td><span class="dot" style="background:var(--patch-c)"></span><strong>Patch C</strong> (2D+Ref)</td>
                 <td class="num best-cell">98.1 ± 0.4</td>
                 <td class="num best-cell">98.7 (+0.6)</td>
                 <td class="num delta-pos">+8.2</td>
@@ -1248,7 +1352,7 @@
           <div class="fig-card">
             <div class="fig-head">
               <span>Decoder Layer Progression (L1 → L2 → L3)</span>
-              <span class="fig-sub">Patch B &amp; Patch C unlock true depth refinement</span>
+              <span class="fig-sub">Patch B &amp; Patch C improve across layers</span>
             </div>
             <div class="svg-wrap" id="svg-layer-progression"></div>
           </div>
@@ -1256,59 +1360,53 @@
       </div>
       <div class="slide-foot"><span>All values match summary.py / variant_summary.csv across seeds [0, 1, 2]</span><span>11 / 12</span></div>
       <aside class="speaker-notes" hidden>
-        <div class="cue">Scan the top 4-row table highlights (Baseline gray, Patch A blue, Patch B amber, Patch C emerald), then point to the bottom-left grouped bar + NMS@0.7 ceiling ticks and bottom-right L1→L3 layer slopes.</div>
-        <div class="script">Putting all four variants side-by-side across three seeds makes the picture unmistakable: no single patch solves every metric alone. Baseline relies on NMS for an 8.5-point scattered boost and stalls across all three decoder layers. Patch A's denoising cuts early assignment flips, yet costs 10.5 scattered points inside thirty epochs. My Patch C claims the top scattered precision at 98.1 percent, cuts duplication in half, and restores true layer-by-layer refinement up to the NMS ceiling—but cannot tile ultra-dense flocks with fixed global anchors. Meanwhile, Vitaliy's Patch B is our only universally positive intervention, lifting both scattered and dense flocks while running fastest at 440 seconds per seed.</div>
-        <div class="handoff">To wrap up, Piotr will synthesize our key findings and lay out the concrete architecture that unifies these complementary gains.</div>
+        <div class="cue">Scan the 4-row table (Baseline gray, Patch A blue, Patch B amber, Patch C emerald), then point to the bottom-left bars with NMS@0.7 ticks and bottom-right L1 → L3 layer curves.</div>
+        <div class="script">Comparing all four models across three seeds shows clear trade-offs. Baseline needs NMS for an 8.5-point Scattered gain and stays flat across layers. Patch A at default weight 1.0 cuts early flips yet drops 10.5 Scattered points. Patch C hits 98.1 percent Scattered mAP, halves duplicates, and climbs across layers up to the NMS ceiling, but loses Flock recall on its fixed grid. Patch B is the only variant improving both Scattered and Flock together while running fastest at 440 seconds.</div>
+        <div class="handoff">To finish, Piotr will summarize the main conclusions from all our experiments.</div>
       </aside>
     </section>
 
     <!-- SLIDE 12 -->
     <section class="slide"
       data-slide="12" data-chapter="Verdict" data-speaker="Piotr" data-role="Closing Lead"
-      data-time="1:00" data-seconds="60" data-title="Two Orthogonal Lessons — And Why Combining Patch B + C Is Principled">
+      data-time="0:50" data-seconds="50" data-title="Main Conclusions From Our Experiments">
       <div class="slide-head">
-        <h2>Two Orthogonal Lessons — And Why Combining Patch B + C Is Principled</h2>
-        <span class="slide-tag">Synthesis &amp; Next Step</span>
+        <h2>Main Conclusions From Our Experiments</h2>
+        <span class="slide-tag">Summary</span>
       </div>
       <div class="slide-body">
-        <div class="grid-3">
-          <article class="card accent-base">
-            <h3>1 · Root Causes Confirmed</h3>
-            <p>TinyDETR duplicates are structural: <strong>83.5%</strong> multi-query co-firing (17.1 px), identical cross-attention (0.979), uniform self-attention (0.99 entropy), and weak 0.1 negative weights in coupled softmax.</p>
+        <div class="grid-2 flex-1">
+          <article class="card accent-base" style="display:flex; flex-direction:column; justify-content:center; padding: .95rem 1.05rem; gap: .45rem;">
+            <h3 style="font-size:1.0rem;">1 · Part 1: Why Baseline Duplicates Happen</h3>
+            <p style="font-size:.88rem;">
+              TinyDETR duplicates come from query behavior and loss coupling: <strong>83.5%</strong> of scattered targets trigger 2 or more queries sitting <strong>17.1 px</strong> apart, cross-attention cosine hits <strong>0.979</strong>, self-attention entropy stays flat at <strong>0.99</strong>, and <span class="mono">no_object_weight=0.1</span> inside coupled softmax keeps duplicate confidence high.
+            </p>
           </article>
-          <article class="card accent-a">
-            <h3>2 · Controlled Falsification</h3>
-            <p>Global DN-DETR cuts epoch-5 flips (-16.5 pts) yet hurts 30-epoch convergence (-10.5 sc). Patch C eliminates scattered duplicates (<strong>98.1%</strong>, +0.6 gap) while Patch B lifts both splits (<strong>+2.4 / +5.2</strong>).</p>
+          <article class="card accent-a" style="display:flex; flex-direction:column; justify-content:center; padding: .95rem 1.05rem; gap: .45rem;">
+            <h3 style="font-size:1.0rem;">2 · Patch A: Masked Denoising + Weight Sweep</h3>
+            <p style="font-size:.88rem;">
+              Default <span class="mono">dn_weight=1.0</span> cuts epoch-5 flips (<strong>82.0% → 65.6%</strong>) but drops Scattered by <strong>10.5 pts</strong> (79.5% test / 46.1 val mean). A 21-run val sweep shows tuning down to <span class="mono">w=0.025</span> recovers to <strong>63.9</strong> (66.5 seed 0), while plain <span class="mono">w=0</span> wins overall (<strong>64.6</strong>, 28% faster).
+            </p>
           </article>
-          <article class="card accent-b">
-            <h3>3 · Two Orthogonal Axes</h3>
-            <p><strong>Patch C fixes WHERE</strong> queries attend (spatial anchor grids + logit refinement); <strong>Patch B fixes HOW</strong> predictions are confidence-scored (decoupled IoU-aware VFL ranking).</p>
+          <article class="card accent-b" style="display:flex; flex-direction:column; justify-content:center; padding: .95rem 1.05rem; gap: .45rem;">
+            <h3 style="font-size:1.0rem;">3 · Patch B: IoU-Aware Varifocal Loss</h3>
+            <p style="font-size:.88rem;">
+              Replaces C+1 softmax with independent sigmoid logits and <span class="mono">y_c = IoU</span> targets at zero extra parameter cost (440 s/seed). It is the only variant improving both splits together: Scattered rises to <strong>92.4% (+2.4)</strong> and Flock reaches <strong>48.9% (+5.2)</strong>, lifting score-IoU correlation to 0.75 / 0.42.
+            </p>
           </article>
-        </div>
-        <div class="card accent-c flex-1 col-stack" style="justify-content:center; padding: .9rem 1.1rem; gap: .6rem;">
-          <div style="display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:.5rem;">
-            <h3 style="font-size:1.05rem; margin:0; color:var(--patch-c)">Next Engineering Blueprint: Patch B + C with Encoder-Selected Proposals</h3>
-            <span class="pill pc">Preserves 40-query, zero-NMS, 30-epoch contract</span>
-          </div>
-          <div class="flow" style="margin:.15rem 0;">
-            <div class="flow-step">P3 (32×32) Encoder Features<span>Captures 6–11 px flock objects</span></div>
-            <span class="flow-arrow">→</span>
-            <div class="flow-step">Dynamic Top-K Proposals<span>Places anchors where clusters actually live</span></div>
-            <span class="flow-arrow">→</span>
-            <div class="flow-step">Patch C Logit Refinement<span>Monotonic L1→L3 localization (+0.6 gap)</span></div>
-            <span class="flow-arrow">→</span>
-            <div class="flow-step">Patch B Sigmoid VFL<span>Decoupled IoU-calibrated confidence</span></div>
-          </div>
-          <p style="font-size:.88rem; color:#1e293b;">
-            <strong>Why this resolves both failures cleanly:</strong> Replacing Patch C's static uniform grid with encoder top-K spatial proposals removes the 21.4% dense-flock coverage bottleneck, while Patch B's VFL keeps overlapping proposals ranked strictly by IoU—combining both complementary wins at minimal runtime overhead.
-          </p>
+          <article class="card accent-c" style="display:flex; flex-direction:column; justify-content:center; padding: .95rem 1.05rem; gap: .45rem;">
+            <h3 style="font-size:1.0rem;">4 · Patch C: 2D Anchors + Stride-4 Refine</h3>
+            <p style="font-size:.88rem;">
+              Replaces free query vectors with 40 2D grid anchors, logit-space offsets, and PixelUnshuffle stride-4 features. Scattered reaches <strong>98.1% (+8.2)</strong> with dup@0.3 halved (0.252) and NMS gap <strong>+0.6</strong>, while Flock drops to <strong>21.4% (-22.3)</strong> due to wide global anchor spacing (~15.4 px).
+            </p>
+          </article>
         </div>
       </div>
-      <div class="slide-foot"><span>End of 10:00 Oral Defense · Ready for Q&amp;A (press N or P for 7 prepared defense answers)</span><span>12 / 12</span></div>
+      <div class="slide-foot"><span>Summary across seeds [0, 1, 2] · End of 8:30 presentation</span><span>12 / 12</span></div>
       <aside class="speaker-notes" hidden>
-        <div class="cue">Tap cards 1 and 2 across the top (Root Causes Confirmed and Controlled Evidence), then focus on the bottom highlighted Patch B + C engineering blueprint strip.</div>
-        <div class="script">Stepping back, our investigation leaves three clear takeaways. First, TinyDETR's duplicates are structural, not accidental: unstructured queries lock onto identical backbone tokens, decoder self-attention fails to suppress them, and weak 0.1 background weights in C+1 softmax leave high-scoring duplicates unpenalized. Second, testing three textbook fixes under identical 30-epoch rules exposed real boundaries: global DN training competes with short-budget convergence, whereas IoU-aware sigmoid scoring improves calibration everywhere and 2D spatial refinement nearly solves scattered duplication outright. Finally, those two wins address orthogonal axes—how boxes are scored versus where queries look. A principled next model pairs Patch C's iterative logit-space anchors with Patch B's Varifocal Loss, swapping static global anchors for encoder top-K proposals at stride-4 resolution so dense flocks get local coverage too. Thank you—we're ready for questions.</div>
-        <div class="handoff">End of formal 10:00 talk — open floor for oral defense Q&amp;A.</div>
+        <div class="cue">Review the four summary cards in order: Part 1 root causes, Patch A (+ 21-run sweep), Patch B dual gain, and Patch C scattered win vs. flock grid limit.</div>
+        <div class="script">To summarize, our experiments give four clear conclusions. First, TinyDETR duplicates come from queries reading the same CNN features with flat self-attention and weak background penalties in coupled softmax. Second, Patch A reduces early flips, but default weight 1.0 hurts 30-epoch accuracy, and our 21-run sweep confirms plain baseline weight zero still beats every nonzero weight including best nonzero 0.025. Third, Patch B improves score-to-IoU calibration with zero extra parameters and lifts both splits at once. Fourth, Patch C reaches 98.1 percent on Scattered, yet its global grid misses packed small Flock targets. Thank you, and we welcome your questions.</div>
+        <div class="handoff">End of the 8:30 presentation. Ready for Q&amp;A.</div>
       </aside>
     </section>
   </main>
@@ -1327,7 +1425,7 @@
       <div class="nd-meta">
         <span class="sp-badge" id="nd-speaker">Vitaliy</span>
         <strong id="nd-slide-title">01 · Title</strong>
-        <span id="nd-timing">0:30 (00:00–00:30)</span>
+        <span id="nd-timing">0:35 (00:00–00:35)</span>
       </div>
       <button type="button" class="btn" id="btn-close-notes">Close (N)</button>
     </div>
@@ -1337,6 +1435,10 @@
     <details style="margin-top:.55rem; border-top:1px solid #243247; padding-top:.4rem; font-size:.82rem;">
       <summary style="cursor:pointer; font-weight:700; color:#93c5fd;">7 Prepared Oral-Defense Q&amp;A Answers</summary>
       <div id="nd-qa" style="margin-top:.4rem; display:grid; gap:.32rem; color:#e2e8f0;"></div>
+    </details>
+    <details style="margin-top:.4rem; border-top:1px solid #243247; padding-top:.4rem; font-size:.8rem;">
+      <summary style="cursor:pointer; font-weight:700; color:#6ee7b7;">Acronyms &amp; Metrics (1-Line Cheat Sheet)</summary>
+      <div id="nd-glossary" style="margin-top:.38rem; display:grid; gap:.24rem; color:#e2e8f0; line-height:1.32;"></div>
     </details>
   </section>
 
@@ -1361,7 +1463,7 @@
         <span class="kbd">← / PgUp</span><span>Previous slide</span>
         <span class="kbd">Home / End</span><span>First / Last slide</span>
         <span class="kbd">N</span><span>Toggle in-window speaker notes drawer</span>
-        <span class="kbd">P</span><span>Open / sync pop-out Presenter Console (10:00 timer)</span>
+        <span class="kbd">P</span><span>Open / sync pop-out Presenter Console (8:30 timer)</span>
         <span class="kbd">T</span><span>Start / Pause synchronized defense timer</span>
         <span class="kbd">G</span><span>Toggle All-slides PDF/print layout</span>
         <span class="kbd">F</span><span>Toggle fullscreen projection</span>
@@ -1423,7 +1525,18 @@
         "loss_base": [23.77, 7.17, 5.39, 4.61, 4.04, 3.69, 3.56],
         "loss_pa_match": [24.31, 8.51, 6.30, 5.54, 5.02, 4.69, 4.56],
         "loss_pa_dn": [24.12, 6.28, 4.11, 3.18, 2.66, 2.36, 2.26]
-      }
+      },
+      "patch_a_sweep": [
+        { "lbl": "0", "n": 3, "sc": 87.73, "sc_sd": 1.50, "fl": 41.40, "fl_sd": 0.95, "mean": 64.57, "mean_sd": 1.12, "ml": 3.703, "dl": null },
+        { "lbl": "0.025", "n": 3, "sc": 87.50, "sc_sd": 1.97, "fl": 40.27, "fl_sd": 2.78, "mean": 63.88, "mean_sd": 2.36, "ml": 3.724, "dl": 4.057 },
+        { "lbl": "0.03*", "n": 1, "sc": 85.00, "sc_sd": 0, "fl": 41.20, "fl_sd": 0, "mean": 63.10, "mean_sd": 0, "ml": 3.711, "dl": 4.050 },
+        { "lbl": "0.05", "n": 3, "sc": 87.17, "sc_sd": 2.76, "fl": 40.20, "fl_sd": 1.60, "mean": 63.68, "mean_sd": 2.08, "ml": 3.741, "dl": 3.651 },
+        { "lbl": "0.075", "n": 3, "sc": 86.67, "sc_sd": 2.86, "fl": 39.53, "fl_sd": 1.46, "mean": 63.10, "mean_sd": 1.26, "ml": 3.765, "dl": 3.436 },
+        { "lbl": "0.1", "n": 3, "sc": 87.27, "sc_sd": 1.36, "fl": 39.40, "fl_sd": 2.01, "mean": 63.33, "mean_sd": 1.38, "ml": 3.752, "dl": 3.310 },
+        { "lbl": "0.15", "n": 3, "sc": 85.53, "sc_sd": 1.25, "fl": 36.43, "fl_sd": 1.84, "mean": 60.98, "mean_sd": 0.93, "ml": 3.830, "dl": 3.129 },
+        { "lbl": "0.3*", "n": 1, "sc": 86.40, "sc_sd": 0, "fl": 35.30, "fl_sd": 0, "mean": 60.85, "mean_sd": 0, "ml": 3.957, "dl": 2.847 },
+        { "lbl": "1.0*", "n": 1, "sc": 72.20, "sc_sd": 0, "fl": 19.90, "fl_sd": 0, "mean": 46.05, "mean_sd": 0, "ml": 4.698, "dl": 2.318 }
+      ]
     }
   </script>
 
@@ -1438,17 +1551,41 @@
         Gabriela: "#059669"
       };
       const QA_LIST = [
-        ["Q1 · Why does detect() emit duplicates when bg prob is high?", "detect() slices logits.softmax(-1)[..., :C].max(-1), ignoring index C. AP ranks all boxes >0.01, so duplicates hurt until outranked."],
-        ["Q2 · Why keep no_object_weight=0.1 if it starves negatives?", "With 2–28 objs per 40 queries, w=1.0 crushes pos/dup grad ratio to 0.12x (collapse risk); w=0.1 lifts it to 1.24x but under-penalizes 552 dup slots."],
-        ["Q3 · Why did Patch A hurt (-10.5 sc) despite cutting flips?", "3 DN groups double decoder tokens under 30-epoch budget (match_loss 4.56 vs 3.56; +20% time) and 0.1 center noise is <1 px on tiny flocks. A 21-run held-out val sweep (600 val, split_seed=2026) confirms plain w=0 (87.7/41.4, loss 3.70) beats all w>0 (0.025: 87.5/40.3, 0.1: 87.3/39.4, 1.0: 72.2/19.9, loss 4.70)."],
-        ["Q4 · Why did Patch B raise mAP when dup@0.3 stayed ~0.50?", "dup@0.3 is an unranked count threshold; VFL target y_c=IoU lifts score-IoU Pearson r (0.55→0.75 sc, 0.16→0.42 fl), pushing duplicates below primaries in AP rank."],
-        ["Q5 · Why did Patch C crush Scattered (98.1%) but hit 21.4% on Flock?", "Flock NMS@0.7 is also 21.5% (+0.1 gap), proving recall failure rather than duplicates: 40 global grid anchors (~15.4 px spacing) cannot tile packed 6–11 px clusters."],
-        ["Q6 · Why inverse_sigmoid + delta + sigmoid and .detach()?", "Unbounded logit updates keep refined boxes in (0, 1) without zero-gradient clamping; .detach() stabilizes layer-to-layer supervision (9.60→2.28→0.25 px)."],
-        ["Q7 · Why cast to fp32 in match() and detr_loss()?", "Under T4 fp16 AMP, tiny box widths underflow GIoU/cdist denominators to NaN/Inf in Hungarian assignment."]
+        ["Q1 · Why does detect() output duplicates when background probability is high?", "detect() takes logits.softmax(-1)[..., :C].max(-1) and ignores class C completely. AP ranks all boxes above 0.01, so duplicates hurt precision until they get lower scores."],
+        ["Q2 · Why keep no_object_weight=0.1 if it weakens negative gradients?", "With 2–28 objects per 40 queries, w=1.0 lowers the positive-to-duplicate gradient ratio to 0.12x and risks all-background collapse. Weight 0.1 raises it to 1.24x, but leaves 552 duplicate slots under-penalized."],
+        ["Q3 · Why did Patch A hurt (-10.5 sc) even though it cut early flips?", "Notebook defaults (dn_groups=3, center=0.1, scale=0.2, label=0.2, dn_weight=1.0) double decoder tokens (+20% time), raise match_loss (4.56 vs 3.56), and shift 6–11 px flocks by <1 px. In the 21-run val sweep (600 val, split_seed=2026), plain w=0 wins overall (64.57 mean: 87.73/41.40, loss 3.703), best nonzero is w=0.025 (63.88 mean: 87.50/40.27; 66.50 on seed 0), and default w=1.0 is worst (46.05 mean, loss 4.698)."],
+        ["Q4 · Why did Patch B raise mAP when dup@0.3 stayed near 0.50?", "dup@0.3 counts boxes above a fixed threshold without order. Using IoU targets in VFL raises score-to-IoU correlation (0.55 to 0.75 on sc, 0.16 to 0.42 on fl), pushing duplicates below main boxes in AP ranking."],
+        ["Q5 · Why did Patch C reach 98.1% on Scattered but only 21.4% on Flock?", "Flock NMS@0.7 is also 21.5% (+0.1 gap), showing missing recall rather than duplicates: 40 evenly spaced grid anchors (~15.4 px apart) cannot cover packed 6–11 px clusters."],
+        ["Q6 · Why use inverse_sigmoid + delta + sigmoid and .detach()?", "Logit-space updates keep refined boxes inside (0, 1) without zero-gradient clipping, and .detach() keeps each layer's box prediction stable (9.60 to 2.28 to 0.25 px)."],
+        ["Q7 · Why cast to fp32 in match() and detr_loss()?", "With T4 fp16 AMP, tiny box widths can underflow GIoU and distance denominators to NaN or Inf during Hungarian matching."]
       ];
       const ndQaHost = document.getElementById("nd-qa");
       if (ndQaHost) {
         ndQaHost.innerHTML = QA_LIST.map(([q, a]) => `<div><strong style="color:#fde68a;">${q}</strong> ${a}</div>`).join("");
+      }
+      const GLOSSARY_LIST = [
+        ["mAP", "Mean Average Precision (IoU ≥ 0.5) over 3 shape classes without NMS; measures overall detection accuracy."],
+        ["NMS@0.7", "Diagnostic Non-Maximum Suppression at IoU = 0.7; measures the mAP ceiling if duplicate boxes are removed."],
+        ["NMS gap", "mAP(NMS@0.7) − mAP(no-NMS); measures pure mAP lost to duplicate boxes (large on Scattered, tiny on Flock)."],
+        ["dup@0.3", "Duplicate rate at confidence ≥ 0.3; measures average extra boxes per GT object (ignores score order)."],
+        ["L1 → L3", "Auxiliary decoder layer mAP (layers 1, 2, 3); measures whether deeper decoder layers suppress duplicates."],
+        ["Cross-attn cos", "Cosine similarity of duplicate queries' cross-attention maps; near 1.0 means they read the same CNN feature."],
+        ["Self-attn H", "Normalized decoder self-attention entropy (0–1); near 1.0 means flat weights with no peer suppression."],
+        ["Flip rate", "Hungarian assignment flip rate (%); share of GT objects switching query slots between consecutive epochs."],
+        ["Grad ratio", "Positive-to-duplicate gradient norm ratio; compares matched-slot pull-up vs. duplicate-slot push-down."],
+        ["DN / dn_weight", "Denoising queries (Patch A) & auxiliary loss weight; noisy GT boxes stabilize matching (w=0 turns DN off)."],
+        ["Δc, Δs, p_flip", "Patch A noise settings: relative center shift (0.1), box scale jitter (0.2), and class-label flip rate (0.2)."],
+        ["match_loss", "Main Hungarian matching loss (cls + L1 + GIoU) on the 40 standard queries, excluding auxiliary DN loss."],
+        ["VFL", "Varifocal Loss (Patch B); asymmetric sigmoid BCE using matched box IoU as target (y_c = IoU, 0 on dups)."],
+        ["r (Score–IoU)", "Pearson correlation between class score and box IoU; measures how well confidence ranks true hits above dups."],
+        ["GIoU", "Generalized IoU (−1 to 1); box overlap metric that still provides gradient when boxes do not overlap."],
+        ["|Δpx|", "Mean per-layer box center shift in pixels (Patch C); measures coarse-to-fine anchor refinement across layers."],
+        ["sc / fl", "Test splits: Scattered (10–36 px spaced shapes) vs. Flock (6–11 px densely packed small-shape clusters)."],
+        ["AMP (fp16)", "Automatic Mixed Precision; trains in 16-bit floats for speed while match() and detr_loss() stay in fp32."]
+      ];
+      const ndGlossHost = document.getElementById("nd-glossary");
+      if (ndGlossHost) {
+        ndGlossHost.innerHTML = GLOSSARY_LIST.map(([t, d]) => `<div><strong style="color:#6ee7b7;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;">${t}</strong> — ${d}</div>`).join("");
       }
 
       const el = (tag, attrs = {}, text = "") => {
@@ -1758,16 +1895,125 @@
         host.appendChild(svg);
       }
 
-      // Render all 4 inline SVGs on load
+      function renderPatchASweepSvg() {
+        const host = document.getElementById("svg-patch-a-sweep");
+        if (!host || !data.patch_a_sweep) return;
+        const rows = data.patch_a_sweep;
+        const svg = el("svg", { viewBox: "0 0 600 405", "aria-label": "Patch A 21-run dn_weight validation sweep" });
+        const gx = 46, gw = 528;
+        const xs = rows.map((_, i) => gx + 20 + (i / (rows.length - 1)) * (gw - 40));
+
+        // Subtle highlight bands for w=0 (best) and w=1.0* (default)
+        svg.appendChild(el("rect", { x: xs[0] - 14, y: 28, width: 28, height: 348, rx: 4, fill: "#dcfce7", "fill-opacity": 0.55 }));
+        svg.appendChild(el("rect", { x: xs[xs.length - 1] - 14, y: 28, width: 28, height: 348, rx: 4, fill: "#fee2e2", "fill-opacity": 0.55 }));
+
+        // Top Panel: Validation mAP (%)
+        const py1 = 34, ph1 = 162, minY1 = 15, maxY1 = 95;
+        const mapY1 = v => py1 + ph1 - ((v - minY1) / (maxY1 - minY1)) * ph1;
+        svg.appendChild(el("text", { x: gx, y: 18, "font-size": 11, "font-weight": 750, fill: "#0f172a" }, "Validation mAP (%) ↑"));
+
+        // Top Legend
+        [
+          { lbl: "Scattered", col: "#2563eb", lx: 222 },
+          { lbl: "Mean", col: "#0f172a", lx: 306 },
+          { lbl: "Flock", col: "#d97706", lx: 374 }
+        ].forEach(it => {
+          svg.appendChild(el("line", { x1: it.lx, y1: 14, x2: it.lx + 14, y2: 14, stroke: it.col, "stroke-width": 2.6 }));
+          svg.appendChild(el("circle", { cx: it.lx + 7, cy: 14, r: 3, fill: it.col }));
+          svg.appendChild(el("text", { x: it.lx + 18, y: 17.5, "font-size": 9.8, "font-weight": 700, fill: it.col }, it.lbl));
+        });
+        svg.appendChild(el("text", { x: 438, y: 17.5, "font-size": 9.2, fill: "#64748b" }, "Error bars = ±SD (n=3)"));
+
+        [20, 40, 60, 80].forEach(v => {
+          const y = mapY1(v);
+          svg.appendChild(el("line", { x1: gx, y1: y, x2: gx + gw, y2: y, stroke: "#e2e8f0" }));
+          svg.appendChild(el("text", { x: gx - 6, y: y + 3.5, "text-anchor": "end", "font-size": 9.2, fill: "#64748b" }, v + "%"));
+        });
+
+        const series1 = [
+          { key: "sc", sd: "sc_sd", col: "#2563eb", w: 2.3 },
+          { key: "mean", sd: "mean_sd", col: "#0f172a", w: 2.8 },
+          { key: "fl", sd: "fl_sd", col: "#d97706", w: 2.3 }
+        ];
+        series1.forEach(s => {
+          const pts = rows.map((r, i) => `${xs[i].toFixed(1)},${mapY1(r[s.key]).toFixed(1)}`).join(" ");
+          svg.appendChild(el("polyline", { points: pts, fill: "none", stroke: s.col, "stroke-width": s.w }));
+          rows.forEach((r, i) => {
+            const x = xs[i], y = mapY1(r[s.key]);
+            if (r.n === 3 && r[s.sd] > 0) {
+              const yLo = mapY1(Math.max(minY1, r[s.key] - r[s.sd]));
+              const yHi = mapY1(Math.min(maxY1, r[s.key] + r[s.sd]));
+              svg.appendChild(el("line", { x1: x, y1: yHi, x2: x, y2: yLo, stroke: s.col, "stroke-width": 1.2, "stroke-opacity": 0.65 }));
+              svg.appendChild(el("line", { x1: x - 3, y1: yHi, x2: x + 3, y2: yHi, stroke: s.col, "stroke-width": 1.2, "stroke-opacity": 0.65 }));
+              svg.appendChild(el("line", { x1: x - 3, y1: yLo, x2: x + 3, y2: yLo, stroke: s.col, "stroke-width": 1.2, "stroke-opacity": 0.65 }));
+            }
+            svg.appendChild(el("circle", { cx: x, cy: y, r: r.n === 3 ? 3.4 : 2.9, fill: s.col }));
+          });
+        });
+
+        // Key value callouts on Top Panel (w=0, w=0.025, w=1.0*)
+        svg.appendChild(el("text", { x: xs[0] + 6, y: mapY1(rows[0].sc) - 7, "font-size": 8.8, "font-weight": 750, fill: "#2563eb" }, "87.7"));
+        svg.appendChild(el("text", { x: xs[0] + 6, y: mapY1(rows[0].mean) - 6, "font-size": 9, "font-weight": 800, fill: "#0f172a" }, "64.6"));
+        svg.appendChild(el("text", { x: xs[0] + 6, y: mapY1(rows[0].fl) - 6, "font-size": 8.8, "font-weight": 750, fill: "#b45309" }, "41.4"));
+        svg.appendChild(el("text", { x: xs[1], y: mapY1(rows[1].mean) + 14, "text-anchor": "middle", "font-size": 8.6, "font-weight": 750, fill: "#0f172a" }, "63.9"));
+        svg.appendChild(el("text", { x: xs[8] - 6, y: mapY1(rows[8].sc) - 6, "text-anchor": "end", "font-size": 8.8, "font-weight": 750, fill: "#2563eb" }, "72.2"));
+        svg.appendChild(el("text", { x: xs[8] - 6, y: mapY1(rows[8].mean) - 6, "text-anchor": "end", "font-size": 9, "font-weight": 800, fill: "#0f172a" }, "46.1"));
+        svg.appendChild(el("text", { x: xs[8] - 6, y: mapY1(rows[8].fl) - 6, "text-anchor": "end", "font-size": 8.8, "font-weight": 750, fill: "#b45309" }, "19.9"));
+
+        // Bottom Panel: Epoch-30 Loss Trade-off
+        const py2 = 242, ph2 = 132, minY2 = 2.0, maxY2 = 5.0;
+        const mapY2 = v => py2 + ph2 - ((v - minY2) / (maxY2 - minY2)) * ph2;
+        svg.appendChild(el("text", { x: gx, y: 228, "font-size": 11, "font-weight": 750, fill: "#0f172a" }, "Ep-30 Loss Conflict (Matching ↑ vs. DN ↓)"));
+        svg.appendChild(el("line", { x1: 318, y1: 224, x2: 334, y2: 224, stroke: "#b91c1c", "stroke-width": 2.5 }));
+        svg.appendChild(el("text", { x: 338, y: 227.5, "font-size": 9.5, "font-weight": 700, fill: "#b91c1c" }, "Matching Loss"));
+        svg.appendChild(el("line", { x1: 432, y1: 224, x2: 448, y2: 224, stroke: "#2563eb", "stroke-width": 2.2, "stroke-dasharray": "4 2" }));
+        svg.appendChild(el("text", { x: 452, y: 227.5, "font-size": 9.5, "font-weight": 700, fill: "#2563eb" }, "DN Loss (w>0)"));
+
+        [2, 3, 4, 5].forEach(v => {
+          const y = mapY2(v);
+          svg.appendChild(el("line", { x1: gx, y1: y, x2: gx + gw, y2: y, stroke: "#e2e8f0" }));
+          svg.appendChild(el("text", { x: gx - 6, y: y + 3.5, "text-anchor": "end", "font-size": 9.2, fill: "#64748b" }, v.toFixed(1)));
+        });
+
+        const mlPts = rows.map((r, i) => `${xs[i].toFixed(1)},${mapY2(r.ml).toFixed(1)}`).join(" ");
+        svg.appendChild(el("polyline", { points: mlPts, fill: "none", stroke: "#b91c1c", "stroke-width": 2.5 }));
+        const dlPts = rows.slice(1).map((r, i) => `${xs[i + 1].toFixed(1)},${mapY2(r.dl).toFixed(1)}`).join(" ");
+        svg.appendChild(el("polyline", { points: dlPts, fill: "none", stroke: "#2563eb", "stroke-width": 2.2, "stroke-dasharray": "5 3" }));
+
+        rows.forEach((r, i) => {
+          svg.appendChild(el("circle", { cx: xs[i], cy: mapY2(r.ml), r: 3.1, fill: "#b91c1c" }));
+          if (r.dl !== null) svg.appendChild(el("circle", { cx: xs[i], cy: mapY2(r.dl), r: 2.9, fill: "#2563eb" }));
+        });
+        svg.appendChild(el("text", { x: xs[0] + 6, y: mapY2(rows[0].ml) - 6, "font-size": 8.8, "font-weight": 750, fill: "#b91c1c" }, "3.70"));
+        svg.appendChild(el("text", { x: xs[8] - 6, y: mapY2(rows[8].ml) - 6, "text-anchor": "end", "font-size": 8.8, "font-weight": 750, fill: "#b91c1c" }, "4.70"));
+        svg.appendChild(el("text", { x: xs[1] + 5, y: mapY2(rows[1].dl) - 6, "font-size": 8.8, "font-weight": 750, fill: "#2563eb" }, "4.06"));
+        svg.appendChild(el("text", { x: xs[8] - 6, y: mapY2(rows[8].dl) - 6, "text-anchor": "end", "font-size": 8.8, "font-weight": 750, fill: "#2563eb" }, "2.32"));
+
+        // Shared ordinal X axis labels
+        rows.forEach((r, i) => {
+          svg.appendChild(el("text", {
+            x: xs[i], y: py2 + ph2 + 15, "text-anchor": "middle",
+            "font-size": 9.2, "font-weight": (i === 0 || i === 1 || i === 8) ? 750 : 600,
+            fill: i === 0 ? "#15803d" : i === 8 ? "#b91c1c" : i === 1 ? "#2563eb" : "#334155"
+          }, r.lbl));
+        });
+        svg.appendChild(el("text", { x: gx + gw / 2, y: py2 + ph2 + 27, "text-anchor": "middle", "font-size": 9.3, fill: "#475569" }, "dn_weight (ordinal grid · * n=1 seed 0)"));
+
+        host.innerHTML = "";
+        host.appendChild(svg);
+      }
+
+      // Render all 5 inline SVGs on load
       renderPatchACurvesSvg();
       renderPatchAMetricsSvg();
+      renderPatchASweepSvg();
       renderScoreboardBarsSvg();
       renderLayerProgressionSvg();
 
       // Chapter progress strip
       const chapDefs = [
-        { label: "1 · Part 1", start: 0, end: 3 },
-        { label: "2 · Patch A", start: 4, end: 5 },
+        { label: "1 · Baseline & Part 1", start: 0, end: 2 },
+        { label: "2 · Patch A + Sweep", start: 3, end: 5 },
         { label: "3 · Patch B", start: 6, end: 7 },
         { label: "4 · Patch C", start: 8, end: 9 },
         { label: "5 · Verdict", start: 10, end: 11 }
@@ -1917,7 +2163,7 @@
           alert("Pop-up blocked by browser — allow pop-ups or press N for the in-window Notes Drawer.");
           return;
         }
-        const safeJson = JSON.stringify({ slides: slideMeta, colors: SPEAKER_COLORS, qa: QA_LIST }).replace(/<\/script>/gi, "<\\/script>");
+        const safeJson = JSON.stringify({ slides: slideMeta, colors: SPEAKER_COLORS, qa: QA_LIST, glossary: GLOSSARY_LIST }).replace(/<\/script>/gi, "<\\/script>");
         const html = `<!doctype html>
 <html lang="en">
 <head>
@@ -1953,22 +2199,24 @@
   .jump-item.active { background: #2563eb; border-color: #60a5fa; color: #fff; }
   .bar-track { height: 7px; border-radius: 99px; background: #1e293b; overflow: hidden; }
   .bar-fill { height: 100%; width: 0; transition: width .25s ease; }
+  .gloss-list { margin-top: .42rem; display: flex; flex-direction: column; gap: .26rem; color: #e2e8f0; font-size: .79rem; line-height: 1.32; }
+  .gloss-term { color: #6ee7b7; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-weight: 700; }
 </style>
 </head>
 <body>
   <div class="top">
     <div class="clocks">
       <div class="clock-box">
-        <div class="clock-lbl">Deck Left (10:00)</div>
-        <div class="clock-val ok" id="total-clock">10:00</div>
+        <div class="clock-lbl">Deck Left (8:30)</div>
+        <div class="clock-val ok" id="total-clock">08:30</div>
       </div>
       <div class="clock-box">
         <div class="clock-lbl">Slide Budget</div>
-        <div class="clock-val ok" id="slide-clock">00:30</div>
+        <div class="clock-val ok" id="slide-clock">00:35</div>
       </div>
       <div class="clock-box">
         <div class="clock-lbl">Slot Window</div>
-        <div class="clock-val" id="window-lbl" style="font-size:1.05rem; color:#e2e8f0;">00:00–00:30</div>
+        <div class="clock-val" id="window-lbl" style="font-size:1.05rem; color:#e2e8f0;">00:00–00:35</div>
       </div>
     </div>
     <div class="actions">
@@ -1989,6 +2237,10 @@
       <div class="cue" id="p-cue"></div>
       <div class="script" id="p-script"></div>
       <div class="handoff" id="p-handoff"></div>
+      <details style="margin-top:.2rem; border-top:1px solid #243247; padding-top:.5rem; font-size:.82rem;">
+        <summary style="cursor:pointer; font-weight:700; color:#6ee7b7;">Acronyms &amp; Metrics (1-Line Cheat Sheet)</summary>
+        <div class="gloss-list" id="p-glossary"></div>
+      </details>
     </div>
     <div class="pane">
       <div class="next-card">
@@ -2050,7 +2302,7 @@
     function tickClocks() {
       const now = Date.now();
       const elapsedSec = (state.timer.accumulatedMs + (state.timer.running ? now - state.timer.startedAt : 0)) / 1000;
-      const totalLeft = 600 - elapsedSec;
+      const totalLeft = 510 - elapsedSec;
       const totalEl = document.getElementById("total-clock");
       totalEl.textContent = fmt(totalLeft);
       totalEl.className = "clock-val " + (totalLeft < 0 ? "over" : totalLeft < 90 ? "warn" : "ok");
@@ -2081,6 +2333,12 @@
       const d = document.createElement("div");
       d.innerHTML = "<strong style='color:#fde68a'>" + q + "</strong> " + a;
       qaHost.appendChild(d);
+    });
+    const glossHost = document.getElementById("p-glossary");
+    DATA.glossary.forEach(([t, desc]) => {
+      const d = document.createElement("div");
+      d.innerHTML = "<span class='gloss-term'>" + t + "</span> — " + desc;
+      glossHost.appendChild(d);
     });
 
     document.getElementById("p-prev").onclick = () => sendUpdate(Math.max(0, state.index - 1));
