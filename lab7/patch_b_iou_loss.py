@@ -24,7 +24,7 @@ from evaluation import (
     detect as baseline_detect,
     summarize_detections,
 )
-from experiment_utils import _mean_std, atomic_json_save, load_eval_model
+from experiment_utils import _mean_std, load_eval_model, save_json
 from network import TinyDETR
 from runner import run_variant_experiment
 
@@ -286,7 +286,7 @@ def run_iou_calibration_diagnostics(
     json_payload = {"variant": VARIANT, "seed": int(seed), "patch_b": {s: v[0] for s, v in patch_data.items()}}
     if base_data is not None:
         json_payload["baseline"] = {s: v[0] for s, v in base_data.items()}
-    atomic_json_save(output_dir / f"{VARIANT}_calibration_seed{int(seed)}.json", json_payload)
+    save_json(output_dir / f"{VARIANT}_calibration_seed{int(seed)}.json", json_payload)
     return json_payload
 
 

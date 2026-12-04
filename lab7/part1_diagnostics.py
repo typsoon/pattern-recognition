@@ -19,28 +19,17 @@ import torch.nn as nn
 import torch.nn.functional as F
 from torchvision.ops import box_iou
 
-from common import C, SIZE, corners, load_datasets
-from evaluation import (
-    apply_nms_to_detections,
-    batched_forward,
-    detect,
-    evaluate_full_suite,
-    mAP_from_detections,
-    summarize_detections,
-)
+from common import C, corners, load_datasets
+from evaluation import apply_nms_to_detections, detect, mAP_from_detections, summarize_detections
 from experiment_utils import (
     _mean_std,
     add_output_arguments,
-    atomic_json_save,
     load_eval_model,
-    load_json,
     prepare_output_dir,
-    tee_logs,
-    train_or_load,
+    save_json,
 )
-from loss import detr_loss, match
+from loss import match
 from network import TinyDETR
-from training import train_detr
 
 DEFAULT_MIN_SCORE = 0.3
 DEFAULT_IOU_THRESHOLD = 0.5
@@ -81,7 +70,7 @@ def analyze_query_specialization(
     min_score: float = DEFAULT_MIN_SCORE,
     iou_threshold: float = DEFAULT_IOU_THRESHOLD,
 ) -> dict:
-    """Run Diagnostic 1: query receptive-field overlap and co-firing frequency per split."""
+    """Run Diagnostic 1: query receptive-field overlap and co-firing distance per split."""
     results = {}
     for split, (images, objects) in test_sets.items():
         # min_score=0.0 retains all Q queries per image in fixed index order 0..Q-1.
@@ -90,30 +79,19 @@ def analyze_query_specialization(
         boxes_xyxy = torch.stack([d["boxes"] for d in dets])
         n_queries = scores.shape[1]
 
-        # Compute each query's mean (cx, cy); fall back to all firings if it never exceeds min_score.
+        # Average each query's predicted center across active firings (or all firings if silent).
         active = scores >= min_score
         weights = torch.where(active.any(dim=0, keepdim=True), active.float(), torch.ones_like(scores))
         weights = weights / weights.sum(dim=0, keepdim=True)
         cx_px = (0.5 * (boxes_xyxy[..., 0] + boxes_xyxy[..., 2]) * weights).sum(dim=0)
         cy_px = (0.5 * (boxes_xyxy[..., 1] + boxes_xyxy[..., 3]) * weights).sum(dim=0)
-        rates = active.float().mean(dim=0)
-        per_query = [
-            {
-                "query_idx": q,
-                "active_rate": round(float(rates[q]), 4),
-                "mean_cx_px": round(float(cx_px[q]), 2),
-                "mean_cy_px": round(float(cy_px[q]), 2),
-            }
-            for q in range(n_queries)
-        ]
 
         summary = summarize_detections(dets, objects, min_score=min_score, iou_threshold=iou_threshold)
         cofire = np.zeros((n_queries, n_queries), dtype=np.int64)
-        n_hit = n_multi = total_hits = 0
+        n_hit = n_multi = 0
         for object_hits in summary["per_image_hits"]:
             for hit_qs in object_hits.values():
                 n_hit += 1
-                total_hits += len(hit_qs)
                 if len(hit_qs) >= 2:
                     n_multi += 1
                     for qa, qb in combinations(hit_qs, 2):
@@ -130,33 +108,15 @@ def analyze_query_specialization(
             if weights_ab.sum() > 0
             else 0.0
         )
-        top_pairs = [
-            {
-                "q_a": int(iu_a[idx]),
-                "q_b": int(iu_b[idx]),
-                "cofire_count": int(weights_ab[idx]),
-                "center_dist_px": round(float(dist_mat[iu_a[idx], iu_b[idx]]), 2),
-            }
-            for idx in np.argsort(-weights_ab)[:12]
-            if weights_ab[idx] > 0
-        ]
 
         results[split] = {
             "n_objects": summary["n_objects"],
-            "n_hit_objects": n_hit,
-            "n_multi_query_objects": n_multi,
             "multi_query_object_fraction": round(n_multi / max(n_hit, 1), 4),
-            "mean_queries_per_hit_object": round(total_hits / max(n_hit, 1), 3),
             "duplicate_rate": summary["duplicate_rate"],
             "primary_mean_score": round(_mean_std(summary["primary_scores"])[0], 4),
             "duplicate_mean_score": round(_mean_std(summary["dup_scores"])[0], 4),
-            "fp_mean_score": round(_mean_std(summary["fp_scores"])[0], 4),
-            "primary_mean_iou": round(_mean_std(summary["primary_ious"])[0], 4),
-            "duplicate_mean_iou": round(_mean_std(summary["dup_ious"])[0], 4),
             "all_pair_mean_center_dist_px": round(all_dist, 2),
             "cofiring_pair_mean_center_dist_px": round(cofire_dist, 2),
-            "per_query": per_query,
-            "top_cofiring_pairs": top_pairs,
         }
     return results
 
@@ -169,22 +129,12 @@ def analyze_layer_suppression(
     min_score: float = DEFAULT_MIN_SCORE,
     iou_threshold: float = DEFAULT_IOU_THRESHOLD,
 ) -> dict:
-    """Run Diagnostic 2: measure mAP and duplicates at each decoder layer in one forward pass."""
+    """Run Diagnostic 2: measure mAP and duplicate rates at each decoder layer."""
     results = {}
     for split, (images, objects) in test_sets.items():
-        per_layer_dets: list[list[dict]] = [[] for _ in range(n_layers)]
-        for outputs in batched_forward(model, images):
-            for layer_idx, (logits, boxes) in enumerate(outputs[:n_layers]):
-                scores, labels = logits.float().softmax(-1)[..., :C].max(-1)
-                boxes_xyxy = corners(boxes.float()) * SIZE
-                for b, s, lb in zip(boxes_xyxy, scores, labels):
-                    keep = s >= 0.01  # Match baseline detect(..., min_score=0.01) filtering.
-                    per_layer_dets[layer_idx].append(
-                        {"boxes": b[keep].cpu(), "scores": s[keep].cpu(), "labels": lb[keep].cpu()}
-                    )
-
         layer_rows = []
-        for layer_idx, dets in enumerate(per_layer_dets):
+        for layer_idx in range(n_layers):
+            dets = detect(model, images, layer=layer_idx)
             map_no_nms = mAP_from_detections(dets, objects)
             map_nms = mAP_from_detections(apply_nms_to_detections(dets, nms_iou=0.7), objects)
             dstats = summarize_detections(dets, objects, min_score=min_score, iou_threshold=iou_threshold)
@@ -196,10 +146,6 @@ def analyze_layer_suppression(
                     "nms_gap": round(map_nms - map_no_nms, 1),
                     "duplicate_rate": dstats["duplicate_rate"],
                     "duplicates_per_object": dstats["duplicates_per_object"],
-                    "n_primary": dstats["n_primary"],
-                    "n_duplicates": dstats["n_duplicates"],
-                    "primary_mean_score": round(_mean_std(dstats["primary_scores"])[0], 4),
-                    "duplicate_mean_score": round(_mean_std(dstats["dup_scores"])[0], 4),
                 }
             )
         results[split] = {"layers": layer_rows}
@@ -275,32 +221,6 @@ def analyze_gradient_starvation(
     }
 
 
-def _aggregate_object_bins(records: list, bins: tuple, key_field: str) -> list:
-    """Aggregate recall and duplicate-hit rate over labeled object diagnostic bins."""
-    bin_order = [label for _, label in bins]
-    grouped = {label: [] for label in bin_order}
-    for rec in records:
-        grouped[rec[key_field]].append(rec)
-
-    rows = []
-    for label in bin_order:
-        items = grouped[label]
-        n_obj = len(items)
-        n_det = sum(1 for item in items if item["hits"] >= 1)
-        n_dup_obj = sum(1 for item in items if item["hits"] >= 2)
-        total_dups = sum(max(item["hits"] - 1, 0) for item in items)
-        rows.append(
-            {
-                "bin": label,
-                "n_objects": n_obj,
-                "recall": round(n_det / max(n_obj, 1), 4),
-                "dup_hit_rate": round(n_dup_obj / max(n_det, 1), 4),
-                "dups_per_detected": round(total_dups / max(n_det, 1), 4),
-            }
-        )
-    return rows
-
-
 def analyze_scale_vs_fundamental(
     model: nn.Module,
     test_sets: dict,
@@ -308,8 +228,13 @@ def analyze_scale_vs_fundamental(
     min_score: float = DEFAULT_MIN_SCORE,
     iou_threshold: float = DEFAULT_IOU_THRESHOLD,
 ) -> dict:
-    """Run Diagnostic 4: break down recall and duplicate hits by object size, spacing, and scene density."""
-    records = []
+    """Run Diagnostic 4: break down recall and duplicate hits by object size, spacing, and density."""
+    groups = {"size_bins": SIZE_BINS, "spacing_bins": SPACING_BINS, "density_bins": DENSITY_BINS}
+    counts = {
+        group: {label: [0, 0, 0] for _, label in bins}  # [n_objects, n_detected, n_multi]
+        for group, bins in groups.items()
+    }
+
     for _, (images, objects) in test_sets.items():
         dets = detect(model, images, layer=-1, min_score=0.0)
         summary = summarize_detections(dets, objects, min_score=min_score, iou_threshold=iou_threshold)
@@ -329,26 +254,37 @@ def analyze_scale_vs_fundamental(
             else:
                 nn_cells = [float("inf")]
             sizes_px = (0.5 * ((true_boxes[:, 2] - true_boxes[:, 0]) + (true_boxes[:, 3] - true_boxes[:, 1]))).tolist()
-            density_bin = _assign_bin(n_obj, DENSITY_BINS)
+            density_label = _assign_bin(n_obj, DENSITY_BINS)
+
             for j in range(n_obj):
-                records.append(
-                    {
-                        "size_bin": _assign_bin(sizes_px[j], SIZE_BINS),
-                        "spacing_bin": _assign_bin(nn_cells[j], SPACING_BINS),
-                        "density_bin": density_bin,
-                        "hits": len(object_hits.get(j, [])),
-                    }
+                hits = len(object_hits.get(j, []))
+                bin_keys = (
+                    ("size_bins", _assign_bin(sizes_px[j], SIZE_BINS)),
+                    ("spacing_bins", _assign_bin(nn_cells[j], SPACING_BINS)),
+                    ("density_bins", density_label),
                 )
+                for group, label in bin_keys:
+                    c = counts[group][label]
+                    c[0] += 1
+                    c[1] += int(hits >= 1)
+                    c[2] += int(hits >= 2)
 
     return {
-        "size_bins": _aggregate_object_bins(records, SIZE_BINS, "size_bin"),
-        "spacing_bins": _aggregate_object_bins(records, SPACING_BINS, "spacing_bin"),
-        "density_bins": _aggregate_object_bins(records, DENSITY_BINS, "density_bin"),
+        group: [
+            {
+                "bin": label,
+                "n_objects": c[0],
+                "recall": round(c[1] / max(c[0], 1), 4),
+                "dup_hit_rate": round(c[2] / max(c[1], 1), 4),
+            }
+            for label, c in bin_map.items()
+        ]
+        for group, bin_map in counts.items()
     }
 
 
 def _print_part1_report(report: dict) -> None:
-    """Print structured Part 1 diagnostic findings to stdout and Drive logs."""
+    """Print structured Part 1 diagnostic findings to stdout."""
     print("\n" + "=" * 72)
     print(f"TASK 7 PART 1 — FAILURE MODE DIAGNOSTICS (baseline seed={report['seed']})")
     print("=" * 72)
@@ -396,41 +332,20 @@ def _print_part1_report(report: dict) -> None:
 
 
 def run_diagnostics(output_dir: Path, args: argparse.Namespace) -> None:
-    """Run all Part 1 diagnostics on the baseline model and persist the JSON report."""
+    """Load the cached baseline checkpoint, run all 4 Part 1 diagnostics, and save JSON."""
     seed = int(args.seeds[0]) if args.seeds else 0
     min_score = float(args.min_score)
     probe_size = int(args.probe_size)
+
+    model = load_eval_model(output_dir, "baseline", seed, TinyDETR)
+    if model is None:
+        raise FileNotFoundError(f"Missing baseline checkpoint for seed={seed}; run baseline.py first.")
+
     train_images, _, train_targets, test_sets = load_datasets()
-
-    model = None if args.force_retrain else load_eval_model(output_dir, "baseline", seed, TinyDETR)
-    if model is not None:
-        base_summary = load_json(output_dir / f"baseline_seed{seed}.json")
-    else:
-        capped_epochs = min(int(args.epochs), 30)
-        model, _, base_summary = train_or_load(
-            output_dir,
-            variant="baseline",
-            seed=seed,
-            model_fn=TinyDETR,
-            train_fn=lambda: train_detr(
-                train_images=train_images,
-                train_targets=train_targets,
-                model_fn=TinyDETR,
-                loss_fn=detr_loss,
-                epochs=capped_epochs,
-                seed=seed,
-                label="baseline",
-            ),
-            eval_fn=lambda m: evaluate_full_suite(m, detect=detect, test_sets=test_sets),
-            config={"d": 128, "n_queries": 40, "n_encoder": 3, "n_decoder": 3},
-            force_retrain=bool(args.force_retrain),
-        )
-
     report = {
         "seed": seed,
         "min_score": min_score,
         "probe_size": probe_size,
-        "baseline_summary": base_summary,
         "query_specialization": analyze_query_specialization(model, test_sets, min_score=min_score),
         "layer_suppression": analyze_layer_suppression(model, test_sets, min_score=min_score),
         "gradient_starvation": analyze_gradient_starvation(
@@ -439,7 +354,7 @@ def run_diagnostics(output_dir: Path, args: argparse.Namespace) -> None:
         "scale_vs_fundamental": analyze_scale_vs_fundamental(model, test_sets, min_score=min_score),
     }
     report_path = output_dir / "part1_diagnostics.json"
-    atomic_json_save(report_path, report)
+    save_json(report_path, report)
     _print_part1_report(report)
     print("Saved Part 1 report:", report_path)
 
@@ -453,8 +368,7 @@ def main(argv: list | None = None) -> None:
     args = parser.parse_args(argv)
 
     output_dir = prepare_output_dir(args.output_dir, mount_drive=not args.no_drive_mount)
-    with tee_logs(output_dir / "logs" / "part1_diagnostics.log"):
-        run_diagnostics(output_dir, args)
+    run_diagnostics(output_dir, args)
 
 
 if __name__ == "__main__":

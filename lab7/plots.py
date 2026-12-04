@@ -1,7 +1,7 @@
 """CPU-safe plotting utilities for Task 7.
 
-Saves figures cleanly (`dpi=150`, `bbox_inches="tight"`) when `save_path` is provided,
-places legends outside panel areas, and pairs variant curves/detections with baseline.
+Saves figures (`dpi=150`, `bbox_inches="tight"`) when `save_path` is provided,
+places legends above panels, and pairs variant curves/detections with baseline.
 """
 
 from __future__ import annotations
@@ -31,27 +31,6 @@ def _variant_color(variant: str, idx: int = 0) -> str:
     return VARIANT_COLORS.get(variant, FALLBACK_COLORS[idx % len(FALLBACK_COLORS)])
 
 
-def save_and_show(
-    fig: plt.Figure,
-    save_path: Path | str | None = None,
-    *,
-    show: bool = True,
-    close: bool = True,
-    dpi: int = 150,
-) -> Path | None:
-    """Save figure to disk (creating parent folders) and optionally show/close it."""
-    saved = None
-    if save_path is not None:
-        saved = Path(save_path)
-        saved.parent.mkdir(parents=True, exist_ok=True)
-        fig.savefig(saved, dpi=dpi, bbox_inches="tight")
-    if show:
-        plt.show()
-    if close:
-        plt.close(fig)
-    return saved
-
-
 def finalize_figure(
     fig: plt.Figure,
     legend_axes: list | tuple = (),
@@ -60,13 +39,8 @@ def finalize_figure(
     save_path: Path | str | None = None,
     show: bool = True,
     extra_handles: list | None = None,
-    ncol: int = 4,
-    legend_y: float = 0.92,
-    rect_top: float = 0.82,
-    fontsize: float = 9.0,
-    dark_legend: bool = False,
 ) -> Path | None:
-    """Deduplicate legend handles across axes, place legend outside panels, and save/show."""
+    """Place a deduplicated legend above the subplots, save to disk, and optionally show."""
     candidates = [(h, h.get_label()) for h in (extra_handles or [])]
     for ax in legend_axes:
         candidates.extend(zip(*ax.get_legend_handles_labels()))
@@ -79,28 +53,29 @@ def finalize_figure(
             labels.append(lbl)
 
     if handles:
-        leg_kwargs = (
-            dict(frameon=True, facecolor="#1e293b", edgecolor="none")
-            if dark_legend
-            else dict(frameon=False)
-        )
-        leg = fig.legend(
+        fig.legend(
             handles,
             labels,
             loc="upper center",
-            bbox_to_anchor=(0.5, legend_y),
-            ncol=min(ncol, len(handles)),
-            fontsize=fontsize,
-            **leg_kwargs,
+            bbox_to_anchor=(0.5, 0.93),
+            ncol=min(4, len(handles)),
+            fontsize=9.0,
+            frameon=False,
         )
-        if dark_legend:
-            for txt in leg.get_texts():
-                txt.set_color("#f8fafc")
 
     if title:
         fig.suptitle(title, fontsize=12.5, fontweight="bold", y=0.99)
-    fig.tight_layout(rect=(0, 0, 1, rect_top))
-    return save_and_show(fig, save_path, show=show)
+    fig.tight_layout(rect=(0, 0, 1, 0.84))
+
+    saved = None
+    if save_path is not None:
+        saved = Path(save_path)
+        saved.parent.mkdir(parents=True, exist_ok=True)
+        fig.savefig(saved, dpi=150, bbox_inches="tight")
+    if show:
+        plt.show()
+    plt.close(fig)
+    return saved
 
 
 def plot_grouped_bars(
@@ -115,7 +90,6 @@ def plot_grouped_bars(
     ylim: tuple | None = None,
     xtick_rotation: float = 0,
     fontsize: float = 8.3,
-    show_values: bool = True,
 ) -> None:
     """Plot 1..K grouped bar series with optional error bars, diamond markers, and bar labels."""
     x = np.arange(len(labels))
@@ -135,7 +109,7 @@ def plot_grouped_bars(
             yerr=yerr,
             capsize=4 if yerr is not None else 0,
             color=spec["color"],
-            alpha=spec.get("alpha", 0.9),
+            alpha=0.9,
             label=spec.get("label"),
         )
         errs = [float(e) for e in yerr] if yerr is not None else [0.0] * len(vals)
@@ -150,21 +124,17 @@ def plot_grouped_bars(
                 edgecolor="#111827",
                 linewidth=1.4,
                 zorder=5,
-                label=spec.get("marker_label"),
             )
             tops = [max(t, float(m)) for t, m in zip(tops, markers)]
-        if show_values:
-            weight = "bold" if spec.get("bold", False) else "normal"
-            for bar, top, val in zip(bars, tops, vals):
-                ax.text(
-                    bar.get_x() + bar.get_width() / 2,
-                    float(top) + offset,
-                    fmt.format(val),
-                    ha="center",
-                    va="bottom",
-                    fontsize=fontsize,
-                    fontweight=weight,
-                )
+        for bar, top, val in zip(bars, tops, vals):
+            ax.text(
+                bar.get_x() + bar.get_width() / 2,
+                float(top) + offset,
+                fmt.format(val),
+                ha="center",
+                va="bottom",
+                fontsize=fontsize,
+            )
         max_top = max([max_top, *tops])
 
     ax.set_xticks(x, labels, rotation=xtick_rotation, ha="right" if xtick_rotation else "center")
@@ -174,16 +144,6 @@ def plot_grouped_bars(
     if title:
         ax.set_title(title, fontweight="bold")
     ax.grid(axis="y", alpha=0.25)
-
-
-def _detection_legend_handles() -> list:
-    """Build legend patches describing ground truth, primary, duplicate, and FP boxes."""
-    return [
-        mpatches.Patch(edgecolor="#ffffff", facecolor="none", linestyle="--", linewidth=1.3, label="True box"),
-        mpatches.Patch(edgecolor="#22c55e", facecolor="none", linewidth=1.8, label="Primary match"),
-        mpatches.Patch(edgecolor="#ef4444", facecolor="none", linewidth=1.8, label="Duplicate box"),
-        mpatches.Patch(edgecolor="#f97316", facecolor="none", linestyle=":", linewidth=1.6, label="False positive"),
-    ]
 
 
 def _draw_scene_detections(
@@ -210,7 +170,7 @@ def _draw_scene_detections(
     style_map = {
         "false_positive": ("#f97316", ":", 1.3, 2),
         "duplicate": ("#ef4444", "-", 1.6, 3),
-        "primary": ("#22c55e", "-", 1.8, 4),  # Draw highest-scoring primary last so green sits on top.
+        "primary": ("#22c55e", "-", 1.8, 4),  # Draw primary last so green sits on top of duplicates.
     }
     for idx in sorted(range(info["n_kept"]), key=lambda k: style_map[info["status"][k]][3]):
         x0, y0, x1, y1 = info["boxes"][idx].tolist()
@@ -229,7 +189,6 @@ def _draw_scene_detections(
             fontweight="bold",
             va="bottom",
             zorder=zorder + 1,
-            bbox=dict(boxstyle="round,pad=0.1", facecolor="#111827", edgecolor="none", alpha=0.65),
         )
     return info
 
@@ -249,13 +208,7 @@ def plot_detections(
     """Render 1 or more rows of detection visualizations on aligned test scenes."""
     n_rows = len(rows)
     n = min(n, len(images), len(objects), *(len(dets) for _, dets in rows))
-    fig, axes = plt.subplots(
-        n_rows,
-        n,
-        figsize=(3.9 * n, 4.4 if n_rows == 1 else 4.0 * n_rows),
-        squeeze=False,
-        facecolor="#f8fafc",
-    )
+    fig, axes = plt.subplots(n_rows, n, figsize=(3.9 * n, 4.2 * n_rows), squeeze=False)
     for r_idx, (row_label, dets) in enumerate(rows):
         for c_idx in range(n):
             ax = axes[r_idx, c_idx]
@@ -269,134 +222,78 @@ def plot_detections(
             )
             ax.set_title(
                 f"{info['n_objects']} obj · {info['n_kept']} det ({info['n_duplicates']} dup)",
-                fontsize=9.5 if n_rows > 1 else 10.0,
-                pad=5 if n_rows > 1 else 6,
+                fontsize=9.5,
             )
             if row_label and c_idx == 0:
                 ax.set_ylabel(row_label, fontsize=10.5, fontweight="bold", labelpad=8)
 
-    legend_y = (0.93 if title else 0.98) if n_rows == 1 else (0.945 if title else 0.985)
-    rect_top = (0.84 if title else 0.89) if n_rows == 1 else (0.89 if title else 0.93)
-    return finalize_figure(
-        fig,
-        title=title,
-        save_path=save_path,
-        show=show,
-        extra_handles=_detection_legend_handles(),
-        ncol=4,
-        legend_y=legend_y,
-        rect_top=rect_top,
-        dark_legend=True,
-    )
-
-
-def _normalize_histories(histories: dict | list) -> dict:
-    """Normalize a single epoch list or ``{seed: list}`` mapping into ``{seed: rows}``."""
-    if isinstance(histories, list):
-        return {0: histories} if histories else {}
-    if isinstance(histories, dict):
-        return {seed: rows for seed, rows in histories.items() if rows}
-    raise TypeError("histories must be a list of epoch dicts or a {seed: list[dict]} mapping.")
-
-
-def _plot_curve_family(
-    ax: plt.Axes,
-    by_seed: dict,
-    key: str,
-    *,
-    color: str,
-    label: str,
-    linestyle: str = "-",
-    show_seeds: bool = True,
-) -> bool:
-    """Plot mean ± SD curves (and optional individual seeds) for one metric on ``ax``."""
-    matrix = []
-    for seed in sorted(by_seed):
-        rows = by_seed[seed]
-        if key not in rows[0]:
-            continue
-        vals = [float(row[key]) for row in rows]
-        ep = [int(row["epoch"]) for row in rows]
-        matrix.append((ep, vals))
-        if show_seeds and len(by_seed) > 1:
-            ax.plot(ep, vals, color=color, alpha=0.25, linewidth=1.1, linestyle=linestyle)
-    if not matrix:
-        return False
-
-    min_len = min(len(v) for _, v in matrix)
-    x = matrix[0][0][:min_len]
-    arr = np.array([v[:min_len] for _, v in matrix], dtype=float)
-    mean = arr.mean(axis=0)
-    ax.plot(x, mean, color=color, linewidth=2.2, linestyle=linestyle, label=label)
-    if arr.shape[0] > 1:
-        sd = arr.std(axis=0, ddof=1)
-        ax.fill_between(x, mean - sd, mean + sd, color=color, alpha=0.14)
-    return True
+    handles = [
+        mpatches.Patch(edgecolor="#111827", facecolor="none", linestyle="--", linewidth=1.3, label="True box"),
+        mpatches.Patch(edgecolor="#22c55e", facecolor="none", linewidth=1.8, label="Primary match"),
+        mpatches.Patch(edgecolor="#ef4444", facecolor="none", linewidth=1.8, label="Duplicate box"),
+        mpatches.Patch(edgecolor="#f97316", facecolor="none", linestyle=":", linewidth=1.6, label="False positive"),
+    ]
+    return finalize_figure(fig, title=title, save_path=save_path, show=show, extra_handles=handles)
 
 
 def plot_training_curves(
-    histories: dict | list,
+    histories: dict,
     *,
     variant_label: str = "Variant",
     variant_key: str | None = None,
-    baseline_histories: dict | list | None = None,
+    baseline_histories: dict | None = None,
     baseline_label: str = "Baseline",
     metrics: list | None = None,
     title: str | None = None,
     save_path: Path | str | None = None,
     show: bool = True,
 ) -> Path | None:
-    """Plot epoch training curves (standalone or overlaid against baseline)."""
-    by_seed = _normalize_histories(histories)
-    if not by_seed:
+    """Plot mean ± SD training curves for ``{seed: history}`` (optionally overlaid with baseline)."""
+    if not histories:
         raise ValueError("Cannot plot empty training history.")
-    base_by_seed = _normalize_histories(baseline_histories) if baseline_histories else {}
 
     if metrics is None:
-        sample_row = next(iter(by_seed.values()))[0]
+        sample_row = next(iter(histories.values()))[0]
         skip = {"epoch", "lr", "elapsed_sec", "loss"}
         metrics = ["loss"] + [k for k, v in sample_row.items() if k not in skip and isinstance(v, (int, float))]
 
     fig, axes = plt.subplots(1, len(metrics), figsize=(5.2 * len(metrics), 4.2), squeeze=False)
     v_color = _variant_color(variant_key or "patch_a_dn")
     b_color = VARIANT_COLORS["baseline"]
-    v_lbl = f"{variant_label} (mean ± SD)" if len(by_seed) > 1 else variant_label
-    b_lbl = f"{baseline_label} (mean ± SD)" if len(base_by_seed) > 1 else baseline_label
+    families = [(histories, variant_label, v_color, "-")]
+    if baseline_histories:
+        families.append((baseline_histories, baseline_label, b_color, "--"))
 
     for idx, key in enumerate(metrics):
         ax = axes[0, idx]
-        _plot_curve_family(ax, by_seed, key, color=v_color, label=v_lbl)
-        if base_by_seed:
-            _plot_curve_family(
-                ax,
-                base_by_seed,
-                key,
-                color=b_color,
-                label=b_lbl,
-                linestyle="--",
-                show_seeds=False,
+        for by_seed, lbl, color, ls in families:
+            series = [
+                ([int(r["epoch"]) for r in rows], [float(r[key]) for r in rows])
+                for s in sorted(by_seed)
+                if (rows := by_seed[s]) and key in rows[0]
+            ]
+            if not series:
+                continue
+            min_len = min(len(vals) for _, vals in series)
+            x = series[0][0][:min_len]
+            arr = np.array([vals[:min_len] for _, vals in series], dtype=float)
+            mean = arr.mean(axis=0)
+            ax.plot(
+                x,
+                mean,
+                color=color,
+                linewidth=2.2,
+                linestyle=ls,
+                label=f"{lbl} (mean ± SD)" if arr.shape[0] > 1 else lbl,
             )
+            if arr.shape[0] > 1:
+                sd = arr.std(axis=0, ddof=1)
+                ax.fill_between(x, mean - sd, mean + sd, color=color, alpha=0.14)
         ax.set_title(key.replace("_", " ").title(), fontsize=11, fontweight="bold")
         ax.set(xlabel="Epoch", ylabel=key.replace("_", " "))
         ax.grid(True, alpha=0.25)
 
-    extra = (
-        [mlines.Line2D([], [], color=v_color, alpha=0.35, linewidth=1.2, label="Individual seeds")]
-        if len(by_seed) > 1
-        else None
-    )
-    return finalize_figure(
-        fig,
-        [axes[0, 0]],
-        title=title or "",
-        save_path=save_path,
-        show=show,
-        extra_handles=extra,
-        ncol=4,
-        legend_y=0.92 if title else 0.98,
-        rect_top=0.83 if title else 0.88,
-        fontsize=9.5,
-    )
+    return finalize_figure(fig, [axes[0, 0]], title=title or "", save_path=save_path, show=show)
 
 
 def plot_all_variants_comparison(
@@ -431,7 +328,6 @@ def plot_all_variants_comparison(
                     "yerr": [a[mkey][1] for a in aggs],
                     "markers": [a[nms_key][0] for a in aggs],
                     "color": colors,
-                    "bold": True,
                 }
             ],
             ylabel="mAP@0.5 (%)",
@@ -480,10 +376,6 @@ def plot_all_variants_comparison(
         save_path=save_path,
         show=show,
         extra_handles=extra_handles,
-        ncol=4,
-        legend_y=0.92,
-        rect_top=0.84,
-        fontsize=9.0,
     )
 
 
@@ -492,10 +384,10 @@ def plot_method_report(
     *,
     variant: str,
     variant_label: str | None = None,
-    variant_histories: dict | list,
+    variant_histories: dict,
     test_sets: dict,
     variant_detections: dict | None = None,
-    baseline_histories: dict | list | None = None,
+    baseline_histories: dict | None = None,
     baseline_detections: dict | None = None,
     n_visual: int = 4,
     show: bool = True,

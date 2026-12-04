@@ -19,7 +19,6 @@ from experiment_utils import (
     load_json,
     prepare_output_dir,
     summarize_seeds,
-    tee_logs,
     train_or_load,
 )
 from network import TinyDETR
@@ -83,75 +82,74 @@ def run_variant_experiment(
     args = parser.parse_args(argv)
 
     output_dir = prepare_output_dir(args.output_dir, mount_drive=not args.no_drive_mount)
-    with tee_logs(output_dir / "logs" / f"{variant}.log"):
-        train_images, _, train_targets, test_sets = load_datasets()
-        histories = {}
-        summaries = []
-        detections_seed0 = None
-        extra_train = dict(train_kwargs or {})
+    train_images, _, train_targets, test_sets = load_datasets()
+    histories = {}
+    summaries = []
+    detections_seed0 = None
+    extra_train = dict(train_kwargs or {})
 
-        for seed in args.seeds:
-            model, history, summary = train_or_load(
-                output_dir,
-                variant=variant,
-                seed=seed,
-                model_fn=model_fn,
-                train_fn=lambda s=seed: train_detr(
-                    train_images=train_images,
-                    train_targets=train_targets,
-                    model_fn=model_fn,
-                    loss_fn=loss_fn,
-                    forward_fn=forward_fn,
-                    on_epoch_end=on_epoch_end,
-                    epochs=args.epochs,
-                    seed=s,
-                    label=variant,
-                    **extra_train,
-                ),
-                eval_fn=lambda m: evaluate_full_suite(m, detect=detect_fn, test_sets=test_sets),
-                config=config,
-                force_retrain=args.force_retrain,
-            )
-            # Print evaluate() output verbatim alongside diagnostics so card reporting stays exact.
-            exact_eval = evaluate(model, detect=detect_fn, test_sets=test_sets)
-            print(
-                f"[{variant} seed={seed}] evaluate(): {exact_eval} | "
-                f"NMS@0.7: {summary['mAP_nms_07']} | "
-                f"dup@0.3: {summary['duplicate_rate_at_03']} | "
-                f"layers: {summary['layer_mAP_no_nms']}"
-            )
-            histories[seed] = history
-            summaries.append(summary)
-            if detections_seed0 is None or seed == 0:
-                detections_seed0 = {
-                    split: detect_fn(model, images[:4]) for split, (images, _) in test_sets.items()
-                }
-
-        agg = summarize_seeds(summaries)
-        baseline_summaries = [] if is_baseline else load_all_summaries(output_dir).get("baseline", [])
-        _print_variant_summary(variant, agg, baseline_summaries)
-
-        baseline_histories = None
-        if not is_baseline:
-            baseline_histories = {
-                s: hist
-                for s in (0, 1, 2)
-                if (hist := load_json(output_dir / "checkpoints" / f"baseline_seed{s}_history.json"))
-            } or None
-
-        saved_figs = plot_method_report(
+    for seed in args.seeds:
+        model, history, summary = train_or_load(
             output_dir,
             variant=variant,
-            variant_label=variant_label,
-            variant_histories=histories,
-            test_sets=test_sets,
-            variant_detections=detections_seed0,
-            baseline_histories=baseline_histories,
-            baseline_detections=None
-            if is_baseline
-            else load_baseline_detections(output_dir, test_sets, seed=0, n=4),
+            seed=seed,
+            model_fn=model_fn,
+            train_fn=lambda s=seed: train_detr(
+                train_images=train_images,
+                train_targets=train_targets,
+                model_fn=model_fn,
+                loss_fn=loss_fn,
+                forward_fn=forward_fn,
+                on_epoch_end=on_epoch_end,
+                epochs=args.epochs,
+                seed=s,
+                label=variant,
+                **extra_train,
+            ),
+            eval_fn=lambda m: evaluate_full_suite(m, detect=detect_fn, test_sets=test_sets),
+            config=config,
+            force_retrain=args.force_retrain,
         )
-        print(f"Saved {variant} figures:", [str(p) for p in saved_figs])
-        if post_run_fn is not None:
-            post_run_fn(output_dir, args, test_sets)
-        return {"histories": histories, "summaries": summaries, "agg": agg}
+        # Print evaluate() output verbatim alongside diagnostics so card reporting stays exact.
+        exact_eval = evaluate(model, detect=detect_fn, test_sets=test_sets)
+        print(
+            f"[{variant} seed={seed}] evaluate(): {exact_eval} | "
+            f"NMS@0.7: {summary['mAP_nms_07']} | "
+            f"dup@0.3: {summary['duplicate_rate_at_03']} | "
+            f"layers: {summary['layer_mAP_no_nms']}"
+        )
+        histories[seed] = history
+        summaries.append(summary)
+        if detections_seed0 is None or seed == 0:
+            detections_seed0 = {
+                split: detect_fn(model, images[:4]) for split, (images, _) in test_sets.items()
+            }
+
+    agg = summarize_seeds(summaries)
+    baseline_summaries = [] if is_baseline else load_all_summaries(output_dir).get("baseline", [])
+    _print_variant_summary(variant, agg, baseline_summaries)
+
+    baseline_histories = None
+    if not is_baseline:
+        baseline_histories = {
+            s: hist
+            for s in (0, 1, 2)
+            if (hist := load_json(output_dir / "checkpoints" / f"baseline_seed{s}_history.json"))
+        } or None
+
+    saved_figs = plot_method_report(
+        output_dir,
+        variant=variant,
+        variant_label=variant_label,
+        variant_histories=histories,
+        test_sets=test_sets,
+        variant_detections=detections_seed0,
+        baseline_histories=baseline_histories,
+        baseline_detections=None
+        if is_baseline
+        else load_baseline_detections(output_dir, test_sets, seed=0, n=4),
+    )
+    print(f"Saved {variant} figures:", [str(p) for p in saved_figs])
+    if post_run_fn is not None:
+        post_run_fn(output_dir, args, test_sets)
+    return {"histories": histories, "summaries": summaries, "agg": agg}

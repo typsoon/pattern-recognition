@@ -15,7 +15,6 @@ from experiment_utils import (
     order_variants,
     prepare_output_dir,
     summarize_seeds,
-    tee_logs,
 )
 from plots import plot_all_variants_comparison
 
@@ -61,33 +60,32 @@ def main(argv: list | None = None) -> None:
     args = parser.parse_args(argv)
 
     output_dir = prepare_output_dir(args.output_dir, mount_drive=not args.no_drive_mount)
-    with tee_logs(output_dir / "logs" / "summary.log"):
-        grouped = load_all_summaries(output_dir)
-        if not grouped:
-            print(f"No '*_seed*.json' summaries found in {output_dir}.")
-            return
+    grouped = load_all_summaries(output_dir)
+    if not grouped:
+        print(f"No '*_seed*.json' summaries found in {output_dir}.")
+        return
 
-        ordered = order_variants(grouped)
-        aggs = {k: summarize_seeds(grouped[k]) for k in ordered}
-        base = aggs.get("baseline")
+    ordered = order_variants(grouped)
+    aggs = {k: summarize_seeds(grouped[k]) for k in ordered}
+    base = aggs.get("baseline")
 
-        header = (
-            f"{'Variant':<24} {'n':>2} | {'Scattered mAP':>14} {'+NMS':>6} {'Gap':>5} | "
-            f"{'Flock mAP':>14} {'+NMS':>6} {'Gap':>5} | {'Dup@0.3 (Sc / Fl)':>17}"
-        )
-        print("=" * len(header))
-        print("TASK 7 — MULTI-SEED RESULTS SUMMARY (mAP@0.5 in %)")
-        print("=" * len(header))
-        print(header)
-        print("-" * len(header))
+    header = (
+        f"{'Variant':<24} {'n':>2} | {'Scattered mAP':>14} {'+NMS':>6} {'Gap':>5} | "
+        f"{'Flock mAP':>14} {'+NMS':>6} {'Gap':>5} | {'Dup@0.3 (Sc / Fl)':>17}"
+    )
+    print("=" * len(header))
+    print("TASK 7 — MULTI-SEED RESULTS SUMMARY (mAP@0.5 in %)")
+    print("=" * len(header))
+    print(header)
+    print("-" * len(header))
 
-        for k in ordered:
-            print(_format_summary_row(k, aggs[k], base))
-        print("=" * len(header))
+    for k in ordered:
+        print(_format_summary_row(k, aggs[k], base))
+    print("=" * len(header))
 
-        fig_path = output_dir / "figures" / "all_variants_comparison.png"
-        plot_all_variants_comparison(grouped, save_path=fig_path)
-        print(f"Saved comparison figure to {fig_path}")
+    fig_path = output_dir / "figures" / "all_variants_comparison.png"
+    plot_all_variants_comparison(grouped, save_path=fig_path)
+    print(f"Saved comparison figure to {fig_path}")
 
 
 if __name__ == "__main__":

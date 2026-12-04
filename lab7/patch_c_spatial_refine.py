@@ -16,7 +16,7 @@ from torchvision.ops import box_iou
 
 from common import C, SIZE, corners, load_datasets
 from evaluation import batched_forward, detect
-from experiment_utils import atomic_json_save, load_eval_model
+from experiment_utils import load_eval_model, save_json
 from loss import detr_loss
 from network import conv, sine_encoding
 from runner import run_variant_experiment
@@ -249,7 +249,7 @@ def run_spatial_anchor_diagnostics(
         "learned_anchors": learned_stats,
         "layer_refinement_px": refinement_px,
     }
-    atomic_json_save(output_dir / f"{VARIANT}_anchor_diagnostics_seed{int(seed)}.json", payload)
+    save_json(output_dir / f"{VARIANT}_anchor_diagnostics_seed{int(seed)}.json", payload)
     return payload
 
 
