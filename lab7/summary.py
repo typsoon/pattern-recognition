@@ -19,42 +19,32 @@ from experiment_utils import (
 from plots import plot_all_variants_comparison
 
 
-def _format_summary_row(variant: str, agg: dict, base: dict | None) -> str:
-    """Format one variant's aggregated multi-seed metrics as a fixed-width table row.
-
-    Args:
-        variant: Variant name displayed in the first column.
-        agg: Multi-seed aggregated dictionary returned by ``summarize_seeds``.
-        base: Aggregated baseline dictionary used to compute ``Δ`` columns, or ``None``.
-
-    Returns:
-        Formatted single-line summary string.
-    """
-    sm, ss = agg["scattered_mAP"]
-    sn = agg["scattered_mAP_nms07"][0]
-    fm, fs = agg["flock_mAP"]
-    fn = agg["flock_mAP_nms07"][0]
-    ds = agg["scattered_dup_rate"][0]
-    df = agg["flock_dup_rate"][0]
+def _format_summary_row(variant: str, variant_stats: dict, baseline_stats: dict | None) -> str:
+    """Format one variant's aggregated multi-seed metrics as a fixed-width table row."""
+    sc_map_mean, sc_map_std = variant_stats["scattered_mAP"]
+    sc_nms_map = variant_stats["scattered_mAP_nms07"][0]
+    fl_map_mean, fl_map_std = variant_stats["flock_mAP"]
+    fl_nms_map = variant_stats["flock_mAP_nms07"][0]
+    sc_dup_rate = variant_stats["scattered_dup_rate"][0]
+    fl_dup_rate = variant_stats["flock_dup_rate"][0]
 
     delta = ""
-    if base is not None and variant != "baseline":
-        delta = f"  [Δ sc {sm - base['scattered_mAP'][0]:+.1f}, fl {fm - base['flock_mAP'][0]:+.1f}]"
+    if baseline_stats is not None and variant != "baseline":
+        delta = (
+            f"  [Δ sc {sc_map_mean - baseline_stats['scattered_mAP'][0]:+.1f}, "
+            f"fl {fl_map_mean - baseline_stats['flock_mAP'][0]:+.1f}]"
+        )
 
     return (
-        f"{variant:<24} {agg['n_seeds']:>2} | "
-        f"{sm:5.1f} ± {ss:4.1f}   {sn:6.1f} {sn - sm:+5.1f} | "
-        f"{fm:5.1f} ± {fs:4.1f}   {fn:6.1f} {fn - fm:+5.1f} | "
-        f"   {ds:.3f} / {df:.3f}{delta}"
+        f"{variant:<24} {variant_stats['n_seeds']:>2} | "
+        f"{sc_map_mean:5.1f} ± {sc_map_std:4.1f}   {sc_nms_map:6.1f} {sc_nms_map - sc_map_mean:+5.1f} | "
+        f"{fl_map_mean:5.1f} ± {fl_map_std:4.1f}   {fl_nms_map:6.1f} {fl_nms_map - fl_map_mean:+5.1f} | "
+        f"   {sc_dup_rate:.3f} / {fl_dup_rate:.3f}{delta}"
     )
 
 
 def main(argv: list | None = None) -> None:
-    """Load saved JSON summaries, print multi-seed comparison table, and plot variant chart.
-
-    Args:
-        argv: Optional CLI argument list overriding ``sys.argv``.
-    """
+    """Load saved JSON summaries, print multi-seed comparison table, and plot variant chart."""
     parser = argparse.ArgumentParser(description="Summarize all Task 7 variants from saved JSONs.")
     add_output_arguments(parser)
     args = parser.parse_args(argv)
@@ -66,8 +56,8 @@ def main(argv: list | None = None) -> None:
         return
 
     ordered = order_variants(grouped)
-    aggs = {k: summarize_seeds(grouped[k]) for k in ordered}
-    base = aggs.get("baseline")
+    stats_by_variant = {variant_name: summarize_seeds(grouped[variant_name]) for variant_name in ordered}
+    baseline_stats = stats_by_variant.get("baseline")
 
     header = (
         f"{'Variant':<24} {'n':>2} | {'Scattered mAP':>14} {'+NMS':>6} {'Gap':>5} | "
@@ -79,8 +69,8 @@ def main(argv: list | None = None) -> None:
     print(header)
     print("-" * len(header))
 
-    for k in ordered:
-        print(_format_summary_row(k, aggs[k], base))
+    for variant_name in ordered:
+        print(_format_summary_row(variant_name, stats_by_variant[variant_name], baseline_stats))
     print("=" * len(header))
 
     fig_path = output_dir / "figures" / "all_variants_comparison.png"

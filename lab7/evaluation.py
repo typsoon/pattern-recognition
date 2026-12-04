@@ -78,15 +78,7 @@ def evaluate(model, detect=detect, test_sets=None):
 
 
 def mAP_from_detections(detections: list, objects: list) -> float:
-    """Compute mean AP@0.5 percentage across all classes from precomputed detections.
-
-    Args:
-        detections: Per-image prediction dictionaries returned by ``detect``.
-        objects: Per-image ground-truth ``(boxes, labels)`` tuples.
-
-    Returns:
-        Mean average precision percentage rounded to one decimal place.
-    """
+    """Compute mean AP@0.5 percentage across all classes from precomputed detections."""
     return round(100 * float(np.mean([average_precision(detections, objects, c) for c in range(C)])), 1)
 
 
@@ -102,24 +94,29 @@ def batched_forward(
     model.eval()
     for start in range(0, len(images), batch_size):
         with torch.autocast("cuda", dtype=torch.float16):
-            out = model(images[start : start + batch_size])
-        yield out if layer is None else out[layer]
+            layer_outputs = model(images[start : start + batch_size])
+        yield layer_outputs if layer is None else layer_outputs[layer]
 
 
 @torch.no_grad()
 def classify_detections(
-    det: dict,
-    obj: tuple,
+    image_detections: dict,
+    ground_truth: tuple,
     *,
     min_score: float = 0.3,
     iou_threshold: float = 0.5,
 ) -> dict:
-    """Classify one image's score-filtered detections into primary, duplicate, and false_positive."""
-    true_boxes = obj[0].detach().cpu().float()
-    true_labels = obj[1].detach().cpu().long()
-    boxes = det["boxes"].detach().cpu().float()
-    scores = det["scores"].detach().cpu().float()
-    labels = det["labels"].detach().cpu().long()
+    """Classify one image's score-filtered detections into primary, duplicate, and false_positive.
+
+    Matches score-sorted detections greedily against same-class ground-truth boxes:
+    the highest-scoring match per GT box becomes ``primary``, subsequent hits become
+    ``duplicate``, and unmatched or low-IoU predictions become ``false_positive``.
+    """
+    true_boxes = ground_truth[0].detach().cpu().float()
+    true_labels = ground_truth[1].detach().cpu().long()
+    boxes = image_detections["boxes"].detach().cpu().float()
+    scores = image_detections["scores"].detach().cpu().float()
+    labels = image_detections["labels"].detach().cpu().long()
 
     keep = scores >= min_score
     source_indices = keep.nonzero(as_tuple=False).flatten()
@@ -139,22 +136,22 @@ def classify_detections(
         best_ious = torch.zeros(len(scores))
         best_gt = torch.full((len(scores),), -1, dtype=torch.long)
 
-    matched = torch.zeros(len(true_boxes), dtype=torch.bool)
+    gt_matched = torch.zeros(len(true_boxes), dtype=torch.bool)
     status, matched_gt_indices = [], []
     n_primary = n_duplicates = 0
 
-    for iou_val, gt_idx in zip(best_ious.tolist(), best_gt.tolist()):
-        if gt_idx < 0 or iou_val < iou_threshold:
+    for best_iou, gt_box_idx in zip(best_ious.tolist(), best_gt.tolist()):
+        if gt_box_idx < 0 or best_iou < iou_threshold:
             status.append("false_positive")
             matched_gt_indices.append(-1)
-        elif not matched[gt_idx]:
-            matched[gt_idx] = True
+        elif not gt_matched[gt_box_idx]:
+            gt_matched[gt_box_idx] = True
             status.append("primary")
-            matched_gt_indices.append(gt_idx)
+            matched_gt_indices.append(gt_box_idx)
             n_primary += 1
         else:
             status.append("duplicate")
-            matched_gt_indices.append(gt_idx)
+            matched_gt_indices.append(gt_box_idx)
             n_duplicates += 1
 
     return {
@@ -182,23 +179,28 @@ def summarize_detections(
     n_objects = n_primary = n_duplicates = 0
     primary_scores, dup_scores, per_image_hits = [], [], []
 
-    for det, obj in zip(detections, objects):
-        info = classify_detections(det, obj, min_score=min_score, iou_threshold=iou_threshold)
-        n_objects += info["n_objects"]
-        n_primary += info["n_primary"]
-        n_duplicates += info["n_duplicates"]
+    for image_detections, ground_truth in zip(detections, objects):
+        classified = classify_detections(
+            image_detections,
+            ground_truth,
+            min_score=min_score,
+            iou_threshold=iou_threshold,
+        )
+        n_objects += classified["n_objects"]
+        n_primary += classified["n_primary"]
+        n_duplicates += classified["n_duplicates"]
 
         hits: dict[int, list] = {}
-        for q_idx, tag, gt_idx, score in zip(
-            info["source_indices"].tolist(),
-            info["status"],
-            info["matched_gt_indices"],
-            info["scores"].tolist(),
+        for query_idx, match_status, gt_box_idx, score in zip(
+            classified["source_indices"].tolist(),
+            classified["status"],
+            classified["matched_gt_indices"],
+            classified["scores"].tolist(),
         ):
-            if tag == "false_positive":
+            if match_status == "false_positive":
                 continue
-            hits.setdefault(gt_idx, []).append(q_idx)
-            (primary_scores if tag == "primary" else dup_scores).append(float(score))
+            hits.setdefault(gt_box_idx, []).append(query_idx)
+            (primary_scores if match_status == "primary" else dup_scores).append(float(score))
         per_image_hits.append(hits)
 
     return {
@@ -217,47 +219,49 @@ def summarize_detections(
 def apply_nms_to_detections(detections: list, nms_iou: float = 0.7) -> list:
     """Apply ``batched_nms`` to returned detections."""
     filtered = []
-    for det in detections:
-        keep = batched_nms(det["boxes"], det["scores"], det["labels"], nms_iou)
-        filtered.append({k: det[k][keep] for k in ("boxes", "scores", "labels")})
+    for image_detections in detections:
+        keep = batched_nms(image_detections["boxes"], image_detections["scores"], image_detections["labels"], nms_iou)
+        filtered.append({field: image_detections[field][keep] for field in ("boxes", "scores", "labels")})
     return filtered
 
 
 def make_flip_rate_hook(*, probe_size: int = 32) -> Callable:
     """Create a per-epoch callback tracking Hungarian assignment flips on a fixed probe batch."""
-    prev_model, previous, probe = None, None, None
+    tracked_model_ref, prev_assignments, probe_batch = None, None, None
 
     @torch.no_grad()
     def on_epoch_end(epoch_1based: int, model: nn.Module, entry: dict) -> dict:
-        nonlocal prev_model, previous, probe
+        """Compute assignment flip rate vs the previous epoch on the probe batch."""
+        nonlocal tracked_model_ref, prev_assignments, probe_batch
+        # Accept (epoch_1based, entry) to conform to train_detr's on_epoch_end hook contract.
         del epoch_1based, entry
-        if probe is None:
+        if probe_batch is None:
             images, _, targets, _ = load_datasets()
-            probe = (images[:probe_size], targets[:probe_size])
+            probe_batch = (images[:probe_size], targets[:probe_size])
 
         # Reset previous assignments when a new model instance starts training (e.g., next seed).
-        if prev_model is None or prev_model() is not model:
-            prev_model, previous = weakref.ref(model), None
+        if tracked_model_ref is None or tracked_model_ref() is not model:
+            tracked_model_ref, prev_assignments = weakref.ref(model), None
 
-        images, targets = probe
+        images, targets = probe_batch
         was_training = model.training
         try:
             model.eval()
             with torch.autocast("cuda", dtype=torch.float16):
                 logits, boxes = model(images)[-1]
-            _, query, obj = match(logits.float(), boxes.float(), targets)
-            n_obj = sum(len(t[0]) for t in targets)
-            current = torch.full((n_obj,), -1, dtype=torch.long, device=logits.device)
-            current[obj] = query
+            _, matched_queries, matched_objects = match(logits.float(), boxes.float(), targets)
+            num_probe_objects = sum(len(target[0]) for target in targets)
+            curr_assignments = torch.full((num_probe_objects,), -1, dtype=torch.long, device=logits.device)
+            curr_assignments[matched_objects] = matched_queries
 
-            metrics: dict[str, int | float] = {"assignment_probe_objects": current.numel()}
-            if previous is not None:
-                valid = (previous >= 0) & (current >= 0)
-                flips = (current != previous) & valid
+            metrics: dict[str, int | float] = {"assignment_probe_objects": curr_assignments.numel()}
+            if prev_assignments is not None:
+                valid = (prev_assignments >= 0) & (curr_assignments >= 0)
+                flips = (curr_assignments != prev_assignments) & valid
                 metrics["assignment_flip_rate"] = (
                     float(flips[valid].float().mean().item()) if valid.any() else 0.0
                 )
-            previous = current
+            prev_assignments = curr_assignments
             return metrics
         finally:
             model.train(was_training)
@@ -280,20 +284,24 @@ def evaluate_full_suite(
         _, _, _, test_sets = load_datasets()
 
     mAP_no_nms, mAP_nms_07, duplicate_rate_at_03, layer_mAP_no_nms = {}, {}, {}, {}
-    for kind, (images, objects) in test_sets.items():
-        last_dets = detect(model, images)
-        map_no_nms = mAP_from_detections(last_dets, objects)
-        dup_rate = summarize_detections(last_dets, objects, min_score=min_score_dup)["duplicate_rate"]
-        per_layer = [
+    for split_name, (images, objects) in test_sets.items():
+        final_layer_detections = detect(model, images)
+        map_no_nms = mAP_from_detections(final_layer_detections, objects)
+        dup_rate = summarize_detections(final_layer_detections, objects, min_score=min_score_dup)["duplicate_rate"]
+        layer_maps = [
             mAP_from_detections(detect(model, images, layer=layer_idx), objects)
             for layer_idx in range(max(n_layers - 1, 0))
         ]
-        per_layer.append(map_no_nms)
+        # Reuse final_layer_detections for the last decoder layer instead of running a duplicate pass.
+        layer_maps.append(map_no_nms)
 
-        mAP_no_nms[kind] = map_no_nms
-        mAP_nms_07[kind] = mAP_from_detections(apply_nms_to_detections(last_dets, nms_iou=nms_iou), objects)
-        duplicate_rate_at_03[kind] = dup_rate
-        layer_mAP_no_nms[kind] = per_layer
+        mAP_no_nms[split_name] = map_no_nms
+        mAP_nms_07[split_name] = mAP_from_detections(
+            apply_nms_to_detections(final_layer_detections, nms_iou=nms_iou),
+            objects,
+        )
+        duplicate_rate_at_03[split_name] = dup_rate
+        layer_mAP_no_nms[split_name] = layer_maps
 
     return {
         "mAP_no_nms": mAP_no_nms,

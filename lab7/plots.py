@@ -61,43 +61,60 @@ def finalize_figure(
     return saved
 
 
-def _draw_scene_detections(ax: plt.Axes, image: torch.Tensor, obj: tuple, det: dict) -> dict:
+def _draw_scene_detections(
+    ax: plt.Axes,
+    image: torch.Tensor,
+    ground_truth: tuple,
+    image_detections: dict,
+) -> dict:
     """Render one scene with ground-truth boxes and color-coded detection classifications."""
     ax.imshow(image.permute(1, 2, 0).detach().cpu())
     ax.set_xticks([])
     ax.set_yticks([])
-    for x0, y0, x1, y1 in obj[0].detach().cpu().tolist():
+    for x0, y0, x1, y1 in ground_truth[0].detach().cpu().tolist():
         ax.add_patch(
             mpatches.Rectangle(
                 (x0, y0), x1 - x0, y1 - y0, fill=False, edgecolor="#ffffff", linestyle="--", linewidth=1.0
             )
         )
 
-    info = classify_detections(det, obj, min_score=MIN_SCORE, iou_threshold=IOU_THRESHOLD)
+    classified = classify_detections(
+        image_detections,
+        ground_truth,
+        min_score=MIN_SCORE,
+        iou_threshold=IOU_THRESHOLD,
+    )
     style_map = {
         "false_positive": ("#f97316", ":", 1.3, 2),
         "duplicate": ("#ef4444", "-", 1.6, 3),
         "primary": ("#22c55e", "-", 1.8, 4),  # Draw primary last so green sits on top of duplicates.
     }
-    for idx in sorted(range(info["n_kept"]), key=lambda k: style_map[info["status"][k]][3]):
-        x0, y0, x1, y1 = info["boxes"][idx].tolist()
-        color, ls, lw, zorder = style_map[info["status"][idx]]
+    for det_idx in sorted(range(classified["n_kept"]), key=lambda idx: style_map[classified["status"][idx]][3]):
+        x0, y0, x1, y1 = classified["boxes"][det_idx].tolist()
+        color, linestyle, linewidth, zorder = style_map[classified["status"][det_idx]]
         ax.add_patch(
             mpatches.Rectangle(
-                (x0, y0), x1 - x0, y1 - y0, fill=False, edgecolor=color, linestyle=ls, linewidth=lw, zorder=zorder
+                (x0, y0),
+                x1 - x0,
+                y1 - y0,
+                fill=False,
+                edgecolor=color,
+                linestyle=linestyle,
+                linewidth=linewidth,
+                zorder=zorder,
             )
         )
         ax.text(
             max(1.0, x0),
             max(5.0, y0 - 1.5),
-            f"{float(info['scores'][idx]):.2f}",
+            f"{float(classified['scores'][det_idx]):.2f}",
             color=color,
             fontsize=6.8,
             fontweight="bold",
             va="bottom",
             zorder=zorder + 1,
         )
-    return info
+    return classified
 
 
 def plot_detections(
@@ -108,19 +125,23 @@ def plot_detections(
     title: str = "",
     save_path: Path | str | None = None,
 ) -> Path | None:
-    """Render 1 or more rows of detection visualizations on aligned test scenes."""
+    """Render aligned test scenes across 1+ comparison rows.
+
+    Args:
+        rows: Sequence of ``(row_label, detections_list)`` pairs, one row per model.
+    """
     n_rows = len(rows)
-    n = min(N_VISUAL, len(images), len(objects), *(len(dets) for _, dets in rows))
-    fig, axes = plt.subplots(n_rows, n, figsize=(3.9 * n, 4.2 * n_rows), squeeze=False)
-    for r_idx, (row_label, dets) in enumerate(rows):
-        for c_idx in range(n):
-            ax = axes[r_idx, c_idx]
-            info = _draw_scene_detections(ax, images[c_idx], objects[c_idx], dets[c_idx])
+    num_scenes = min(N_VISUAL, len(images), len(objects), *(len(split_detections) for _, split_detections in rows))
+    fig, axes = plt.subplots(n_rows, num_scenes, figsize=(3.9 * num_scenes, 4.2 * n_rows), squeeze=False)
+    for row_idx, (row_label, split_detections) in enumerate(rows):
+        for col_idx in range(num_scenes):
+            ax = axes[row_idx, col_idx]
+            classified = _draw_scene_detections(ax, images[col_idx], objects[col_idx], split_detections[col_idx])
             ax.set_title(
-                f"{info['n_objects']} obj · {info['n_kept']} det ({info['n_duplicates']} dup)",
+                f"{classified['n_objects']} obj · {classified['n_kept']} det ({classified['n_duplicates']} dup)",
                 fontsize=9.5,
             )
-            if row_label and c_idx == 0:
+            if row_label and col_idx == 0:
                 ax.set_ylabel(row_label, fontsize=10.5, fontweight="bold", labelpad=8)
 
     handles = [
@@ -142,55 +163,71 @@ def plot_all_variants_comparison(
         raise ValueError("No summaries provided for cross-variant comparison.")
 
     ordered = order_variants(summaries_by_variant)
-    aggs = [summarize_seeds(summaries_by_variant[k]) for k in ordered]
-    colors = [VARIANT_COLORS.get(k, "#7c3aed") for k in ordered]
-    labels = [f"{a['variant']}\n(n={a['n_seeds']})" for a in aggs]
-    x = np.arange(len(labels))
+    variant_stats_list = [summarize_seeds(summaries_by_variant[variant_name]) for variant_name in ordered]
+    colors = [VARIANT_COLORS.get(variant_name, "#7c3aed") for variant_name in ordered]
+    labels = [f"{stats['variant']}\n(n={stats['n_seeds']})" for stats in variant_stats_list]
+    bar_positions = np.arange(len(labels))
 
     def _finish_axis(ax: plt.Axes, ylabel: str, title: str, ylim: tuple) -> None:
-        ax.set_xticks(x, labels, rotation=15, ha="right")
+        """Apply shared tick labels, axis limits, title, and subtle horizontal grid."""
+        ax.set_xticks(bar_positions, labels, rotation=15, ha="right")
         ax.set_ylim(*ylim)
         ax.set(ylabel=ylabel)
         ax.set_title(title, fontweight="bold")
         ax.grid(axis="y", alpha=0.25)
 
     fig, axes = plt.subplots(1, 3, figsize=(max(14.5, 3.6 * len(ordered)), 5.0))
-    for idx, (mkey, nms_key, title) in enumerate(
+    for idx, (map_key, nms_map_key, title) in enumerate(
         (
             ("scattered_mAP", "scattered_mAP_nms07", "Scattered mAP@0.5 (%)"),
             ("flock_mAP", "flock_mAP_nms07", "Flock mAP@0.5 (%)"),
         )
     ):
         ax = axes[idx]
-        vals = [a[mkey][0] for a in aggs]
-        errs = [a[mkey][1] for a in aggs]
-        nms_vals = [a[nms_key][0] for a in aggs]
-        bars = ax.bar(x, vals, width=0.55, yerr=errs, capsize=4, color=colors, alpha=0.9)
-        ax.scatter(x, nms_vals, marker="D", s=46, facecolor="#ffffff", edgecolor="#111827", linewidth=1.4, zorder=5)
-        for bar, val, err, nms_v in zip(bars, vals, errs, nms_vals):
+        map_means = [stats[map_key][0] for stats in variant_stats_list]
+        map_stds = [stats[map_key][1] for stats in variant_stats_list]
+        nms_map_means = [stats[nms_map_key][0] for stats in variant_stats_list]
+        bars = ax.bar(bar_positions, map_means, width=0.55, yerr=map_stds, capsize=4, color=colors, alpha=0.9)
+        ax.scatter(
+            bar_positions,
+            nms_map_means,
+            marker="D",
+            s=46,
+            facecolor="#ffffff",
+            edgecolor="#111827",
+            linewidth=1.4,
+            zorder=5,
+        )
+        for bar, map_mean, map_std, nms_mean in zip(bars, map_means, map_stds, nms_map_means):
+            # Place bar value above both the error bar cap and NMS diamond marker to avoid collisions.
             ax.text(
                 bar.get_x() + bar.get_width() / 2,
-                max(val + err, nms_v) + 2.0,
-                f"{val:.1f}",
+                max(map_mean + map_std, nms_mean) + 2.0,
+                f"{map_mean:.1f}",
                 ha="center",
                 va="bottom",
                 fontsize=8.8,
             )
         _finish_axis(ax, "mAP@0.5 (%)", title, (0, 114))
 
-    s_vals = [a["scattered_dup_rate"][0] for a in aggs]
-    f_vals = [a["flock_dup_rate"][0] for a in aggs]
-    for offset, vals, color in ((-0.175, s_vals, "#0ea5e9"), (0.175, f_vals, "#f43f5e")):
-        bars = axes[2].bar(x + offset, vals, 0.35, color=color, alpha=0.9)
-        for bar, val in zip(bars, vals):
+    scattered_dup_rates = [stats["scattered_dup_rate"][0] for stats in variant_stats_list]
+    flock_dup_rates = [stats["flock_dup_rate"][0] for stats in variant_stats_list]
+    for offset, dup_rates, color in ((-0.175, scattered_dup_rates, "#0ea5e9"), (0.175, flock_dup_rates, "#f43f5e")):
+        bars = axes[2].bar(bar_positions + offset, dup_rates, 0.35, color=color, alpha=0.9)
+        for bar, dup_rate in zip(bars, dup_rates):
             axes[2].text(
-                bar.get_x() + bar.get_width() / 2, val + 0.012, f"{val:.2f}", ha="center", va="bottom", fontsize=8.0
+                bar.get_x() + bar.get_width() / 2,
+                dup_rate + 0.012,
+                f"{dup_rate:.2f}",
+                ha="center",
+                va="bottom",
+                fontsize=8.0,
             )
     _finish_axis(
         axes[2],
         "Duplicate fraction (score >= 0.3)",
         "Duplicate Rate at >= 0.3",
-        (0, min(1.05, max([0.1, *s_vals, *f_vals]) * 1.26)),
+        (0, min(1.05, max([0.1, *scattered_dup_rates, *flock_dup_rates]) * 1.26)),
     )
 
     handles = [

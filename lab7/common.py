@@ -119,6 +119,7 @@ def load_datasets() -> tuple:
         return _DATASET_CACHE
 
     start = time.time()
+    # Fixed seeds (0 train, 1 scattered test, 2 flock test) keep splits identical across every variant.
     train_images, train_objects = make_set(["scattered", "flock"], 6000, seed=0)
     test_sets = {
         "scattered": make_set(["scattered"], 400, seed=1),
@@ -128,7 +129,7 @@ def load_datasets() -> tuple:
     logging.info(
         "Generated train %s, test %s (%.0f s)",
         tuple(train_images.shape),
-        {k: len(v[0]) for k, v in test_sets.items()},
+        {split_name: len(split_data[0]) for split_name, split_data in test_sets.items()},
         time.time() - start,
     )
     _DATASET_CACHE = (train_images, train_objects, train_targets, test_sets)

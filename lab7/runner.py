@@ -25,22 +25,22 @@ from plots import plot_detections
 from training import train_detr
 
 
-def _print_variant_summary(variant: str, agg: dict, baseline_summaries: list) -> None:
+def _print_variant_summary(variant: str, variant_stats: dict, baseline_summaries: list) -> None:
     """Print aggregated multi-seed metrics and optional deltas relative to baseline."""
     delta_txt = ""
     if baseline_summaries:
-        b_agg = summarize_seeds(baseline_summaries)
+        baseline_stats = summarize_seeds(baseline_summaries)
         delta_txt = (
-            f" | Δ vs baseline=(sc {agg['scattered_mAP'][0] - b_agg['scattered_mAP'][0]:+.1f}, "
-            f"fl {agg['flock_mAP'][0] - b_agg['flock_mAP'][0]:+.1f})"
+            f" | Δ vs baseline=(sc {variant_stats['scattered_mAP'][0] - baseline_stats['scattered_mAP'][0]:+.1f}, "
+            f"fl {variant_stats['flock_mAP'][0] - baseline_stats['flock_mAP'][0]:+.1f})"
         )
     print(
-        f"\n[{variant} summary over seeds {agg['seeds']}] "
-        f"scattered={agg['scattered_mAP'][0]:.1f} ± {agg['scattered_mAP'][1]:.1f} "
-        f"(NMS@0.7 {agg['scattered_mAP_nms07'][0]:.1f}), "
-        f"flock={agg['flock_mAP'][0]:.1f} ± {agg['flock_mAP'][1]:.1f} "
-        f"(NMS@0.7 {agg['flock_mAP_nms07'][0]:.1f}), "
-        f"dup@0.3=(sc {agg['scattered_dup_rate'][0]:.3f}, fl {agg['flock_dup_rate'][0]:.3f}){delta_txt}"
+        f"\n[{variant} summary over seeds {variant_stats['seeds']}] "
+        f"scattered={variant_stats['scattered_mAP'][0]:.1f} ± {variant_stats['scattered_mAP'][1]:.1f} "
+        f"(NMS@0.7 {variant_stats['scattered_mAP_nms07'][0]:.1f}), "
+        f"flock={variant_stats['flock_mAP'][0]:.1f} ± {variant_stats['flock_mAP'][1]:.1f} "
+        f"(NMS@0.7 {variant_stats['flock_mAP_nms07'][0]:.1f}), "
+        f"dup@0.3=(sc {variant_stats['scattered_dup_rate'][0]:.3f}, fl {variant_stats['flock_dup_rate'][0]:.3f}){delta_txt}"
     )
 
 
@@ -65,7 +65,7 @@ def run_variant_experiment(
     output_dir = prepare_output_dir(args.output_dir, mount_drive=not args.no_drive_mount)
     train_images, _, train_targets, test_sets = load_datasets()
     summaries = []
-    detections_seed0 = None
+    representative_detections = None
 
     for seed in args.seeds:
         model, summary = train_or_load(
@@ -73,7 +73,7 @@ def run_variant_experiment(
             variant=variant,
             seed=seed,
             model_fn=model_fn,
-            train_fn=lambda s=seed: train_detr(
+            train_fn=lambda seed_val=seed: train_detr(
                 train_images=train_images,
                 train_targets=train_targets,
                 model_fn=model_fn,
@@ -81,10 +81,10 @@ def run_variant_experiment(
                 forward_fn=forward_fn,
                 on_epoch_end=on_epoch_end,
                 epochs=args.epochs,
-                seed=s,
+                seed=seed_val,
                 label=variant,
             ),
-            eval_fn=lambda m: evaluate_full_suite(m, detect=detect_fn, test_sets=test_sets),
+            eval_fn=lambda eval_model: evaluate_full_suite(eval_model, detect=detect_fn, test_sets=test_sets),
             config=config,
             force_retrain=args.force_retrain,
         )
@@ -97,38 +97,43 @@ def run_variant_experiment(
             f"layers: {summary['layer_mAP_no_nms']}"
         )
         summaries.append(summary)
-        if detections_seed0 is None or seed == 0:
-            detections_seed0 = {
+        if representative_detections is None or seed == 0:
+            representative_detections = {
                 split: detect_fn(model, images[:4]) for split, (images, _) in test_sets.items()
             }
 
-    agg = summarize_seeds(summaries)
+    variant_stats = summarize_seeds(summaries)
     baseline_summaries = [] if is_baseline else load_all_summaries(output_dir).get("baseline", [])
-    _print_variant_summary(variant, agg, baseline_summaries)
+    _print_variant_summary(variant, variant_stats, baseline_summaries)
 
-    baseline_dets = None
+    baseline_detections = None
     if not is_baseline:
-        base_model = load_eval_model(output_dir, "baseline", 0, TinyDETR)
-        if base_model is not None:
-            baseline_dets = {split: detect(base_model, images[:4]) for split, (images, _) in test_sets.items()}
+        baseline_model = load_eval_model(output_dir, "baseline", 0, TinyDETR)
+        if baseline_model is not None:
+            # Always decode baseline with starter detect() (C+1 softmax) regardless of variant detect_fn.
+            baseline_detections = {
+                split: detect(baseline_model, images[:4]) for split, (images, _) in test_sets.items()
+            }
 
     saved_figs = []
     for split in ("scattered", "flock"):
         images, objects = test_sets[split]
-        has_base = bool(baseline_dets and split in baseline_dets)
+        has_baseline = bool(baseline_detections and split in baseline_detections)
         rows = (
-            [("Baseline", baseline_dets[split]), (variant_label, detections_seed0[split])]
-            if has_base
-            else [("", detections_seed0[split])]
+            [("Baseline", baseline_detections[split]), (variant_label, representative_detections[split])]
+            if has_baseline
+            else [("", representative_detections[split])]
         )
-        fig_path = output_dir / "figures" / f"{variant}_detections_{split}_{'vs_baseline' if has_base else 'clear'}.png"
+        fig_path = (
+            output_dir / "figures" / f"{variant}_detections_{split}_{'vs_baseline' if has_baseline else 'clear'}.png"
+        )
         title = (
             f"{variant_label} vs Baseline — {split.title()} Test Scenes (no NMS, score >= 0.3)"
-            if has_base
+            if has_baseline
             else f"{variant_label} — {split.title()} Test Scenes (no NMS, score >= 0.3)"
         )
         plot_detections(images, objects, rows, title=title, save_path=fig_path)
         saved_figs.append(fig_path)
 
-    print(f"Saved {variant} figures:", [str(p) for p in saved_figs])
-    return {"summaries": summaries, "agg": agg}
+    print(f"Saved {variant} figures:", [str(fig_path) for fig_path in saved_figs])
+    return {"summaries": summaries, "agg": variant_stats}
